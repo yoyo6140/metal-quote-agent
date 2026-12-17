@@ -29,10 +29,10 @@ Dec 16, 2026 · @yoyosan
 | 切換狀態（生產中、已出貨、已交付、取消） | ✓（自己的單） | ✓ | ✓ |
 | 看報價與訂單紀錄 | 只看自己的 | 全部 | 全部 |
 | 新增、修改客戶資料 | ✓ | ✓ | ✓ |
-| 看原物料價格走勢 | ✓ | ✓ | ✓ |
+| 看今日原物料價格與漲跌 | ✓ | ✓ | ✓ |
 | 手動輸入或修正金屬價格 | ✗ | ✗ | ✓ |
-| 維護商品、配料、損耗、加工費、毛利率、報價規則 | ✗ | ✗ | ✓ |
-| 新增、修改、停用、刪除使用者與設定角色 | ✗ | ✗ | ✓ |
+| 維護商品、配料、損耗、加工費、毛利率、報價規則（已有單據使用的商品不能刪除，改為停用） | ✗ | ✗ | ✓ |
+| 新增、修改、停用、刪除使用者與設定角色（已有單據的使用者不能刪除，改為停用） | ✗ | ✗ | ✓ |
 
 admin 擁有 manager 的全部權限。單據在待報價與待審核期間，業務可修改自己單據的單價與數量；核可（已下單）後就不能再改。
 
@@ -59,13 +59,13 @@ admin 擁有 manager 的全部權限。單據在待報價與待審核期間，�
 
 | 金屬 | 來源 | 常見原始單位 | 換算 |
 | --- | --- | --- | --- |
-| 金 | 免費金屬價格 API | USD／金衡盎司 | 1 金衡盎司 = 31.1035 g |
-| 銀 | 免費金屬價格 API | USD／金衡盎司 | 1 金衡盎司 = 31.1035 g |
-| 銅 | 免費金屬價格 API | USD／公噸（或 USD／磅） | 1 公噸 = 1,000,000 g；1 磅 = 453.592 g |
+| 金 | gold-api.com（代碼 XAU） | USD／金衡盎司 | 1 金衡盎司 = 31.1035 g |
+| 銀 | gold-api.com（代碼 XAG） | USD／金衡盎司 | 1 金衡盎司 = 31.1035 g |
+| 銅 | gold-api.com（代碼 HG） | USD／磅 | 1 磅 = 453.592 g |
 | 鐵 | 模擬價格，admin 可手動輸入 | NT$/g | 基準價 × (1 + 每日 ±1.5% 內波動) |
 | 鎢 | 模擬價格，admin 可手動輸入 | NT$/g | 基準價 × (1 + 每日 ±1.5% 內波動) |
 
-實際使用哪個金屬價格 API 在開發時再挑選，需確認免費額度與授權條款。模擬價格在畫面上註明「模擬」。
+金、銀、銅目前使用 gold-api.com 的公開價格端點（不需金鑰）；正式上線前仍需確認它的免費額度與授權條款。模擬價格在畫面上註明「模擬」。
 
 ## 模擬商品與配料
 
@@ -108,11 +108,11 @@ admin 擁有 manager 的全部權限。單據在待報價與待審核期間，�
 
 **其他規則**
 
-- 經理審核：業務確認客戶要買後送審（待報價 → 待審核）。待報價與待審核期間，業務可修改自己單據的單價與數量（改數量時系統依新數量重算建議單價）；manager 看得到成本與毛利率，也可修改，再核可（直接變成已下單）或拒絕（已拒絕，終點）。
+- 經理審核：業務確認客戶要買後送審（待報價 → 待審核）。待報價與待審核期間，業務可修改自己單據的單價與數量（改數量時系統依新數量重算建議單價）；manager 看得到成本與毛利率，也可修改（改價時畫面即時顯示新毛利率與總價），再核可（直接變成已下單）或拒絕（已拒絕，終點）。
 - 沒有讓價規則，也沒有毛利底線；價格要不要調整由 manager 判斷。
 - 漲跌提醒：報價用到的任一金屬當日漲跌超過 3%，報價卡顯示提醒。
 - 不設報價有效期，也沒有「報價過期」。
-- 進位：單價四捨五入到小數 2 位；總價 = 四捨五入後單價 × 數量，再四捨五入到元。程式用 Decimal 的 ROUND\_HALF\_UP，避免浮點誤差。
+- 進位：材料成本與總成本四捨五入到小數 4 位；單價四捨五入到小數 2 位；總價 = 四捨五入後單價 × 數量，再四捨五入到元。程式用 Decimal 的 ROUND\_HALF\_UP，避免浮點誤差。
 
 ## 計算範例
 
@@ -176,7 +176,7 @@ AI 只做三件事：拆解業務的輸入、比對商品、整理回覆文字�
 
 ## 資料表設計
 
-共 11 張表，SQLite 與 PostgreSQL 都能用同一套結構（建議透過 SQLAlchemy）。金額欄位一律用 Decimal，不用浮點數。
+共 11 張表，使用 PostgreSQL，透過 SQLAlchemy 存取。金額欄位一律用 Decimal，不用浮點數。
 
 | 資料表 | 主要欄位 | 說明 |
 | --- | --- | --- |
@@ -188,7 +188,7 @@ AI 只做三件事：拆解業務的輸入、比對商品、整理回覆文字�
 | `product_materials` | product\_id, material\_id, grams | 配料：1 件需要該金屬幾公克 |
 | `product_aliases` | product\_id, alias | 商品別名，供比對 |
 | `pricing_settings` | key, value | 折扣級距、漲跌門檻 |
-| `orders` | id, order_no, sales\_id, customer\_id, notify\_customer, source（ai / manual）, raw\_input, price\_date, total\_amount, status（待報價 / 待審核 / 已下單 / 生產中 / 已出貨 / 已交付 / 已拒絕 / 已取消）, reviewed\_by, reviewed\_at, reject\_reason, created\_at | 報價與訂單合一的單據主檔，含業務原始輸入 |
+| `orders` | id, order\_no, sales\_id, customer\_id, notify\_customer, source（ai / manual）, raw\_input, price\_date, total\_amount, status（待報價 / 待審核 / 已下單 / 生產中 / 已出貨 / 已交付 / 已拒絕 / 已取消）, reviewed\_by, reviewed\_at, reject\_reason, created\_at | 報價與訂單合一的單據主檔，含業務原始輸入 |
 | `order_items` | id, order\_id, product\_id, qty, material\_cost, total\_cost, base\_margin, volume\_discount, system\_unit\_price, final\_unit\_price, final\_margin, line\_total, price\_snapshot（JSON） | 單據明細；系統價與經理修改後價格分開存 |
 | `order_status_logs` | id, order\_id, from\_status, to\_status, changed\_by, note, changed\_at, email\_sent | 狀態切換紀錄 |
 
@@ -211,7 +211,7 @@ AI 只做三件事：拆解業務的輸入、比對商品、整理回覆文字�
 | GET | `/api/orders?status=待審核` | 經理的待審核清單 | manager, admin |
 | PATCH | `/api/orders/{id}/status` | 核可後切換狀態（已下單 → 生產中 → 已出貨 → 已交付；已出貨前可取消）並寄 Email | sales 限自己的 |
 | GET | `/api/prices/today` | 今日五種金屬價格與漲跌 | 全部 |
-| GET | `/api/prices/history?material=&days=` | 價格走勢 | 全部 |
+| GET | `/api/prices/history?material=&days=` | 價格歷史資料（目前畫面暫不顯示走勢圖） | 全部 |
 | POST | `/api/admin/prices/refresh` | 手動重抓價格 | admin |
 | PUT | `/api/admin/prices/{material}/{date}` | 手動輸入或修正當日價格 | admin |
 | CRUD | `/api/admin/products` | 商品、配料、別名維護 | admin |
@@ -231,9 +231,12 @@ AI 只做三件事：拆解業務的輸入、比對商品、整理回覆文字�
 
 **實作與部署決定**
 
-- 畫面：響應式設計，手機與電腦都支援。
-- 資料庫：PostgreSQL。
-- Email：所有通知統一使用專案指定的 Gmail 信箱，透過 Gmail SMTP 寄出（需申請應用程式密碼）。信箱與密碼放在環境變數，不寫進程式碼。
+- 畫面：響應式設計，手機與電腦都支援。前端使用 React、Vite、Tailwind 與 shadcn/ui。
+- 操作確認：刪除、取消、核可、確認要買、切換狀態、覆蓋價格等確認類操作，一律先彈出視窗再次確認；新增、編輯使用者與商品也用彈出視窗。
+- 單據列表：每頁 12 筆，上方可搜尋、選日期區間與狀態。
+- 資料庫：PostgreSQL。本機開發用 docker compose（主機埠 5455）；正式環境資料庫不對外開埠，後端以服務名稱連線。
+- Email：所有通知統一使用專案指定的 Gmail 信箱，透過 Gmail SMTP 寄出（需申請應用程式密碼）。信箱與密碼放在環境變數，不寫進程式碼。使用者的信箱是選填，沒有信箱的人不會收到通知；沒設定 SMTP 時只寫 log、不寄信。
+- CI：推到 GitHub 時由 GitHub Actions 自動驗證。後端跑 ruff、編譯檢查，並以 PostgreSQL 實際啟動驗證建表、展示資料、登入與權限；前端跑 lint 與打包。
 - 部署：作品會部署到網路上給人看。預先建好 admin、manager、sales 三個展示帳號與模擬資料；Claude API 金鑰同樣放環境變數。部署平台開發後期再選。
 
 ## 已確認事項
