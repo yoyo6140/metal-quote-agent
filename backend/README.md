@@ -1,0 +1,57 @@
+# 後端(FastAPI + SQLAlchemy + PostgreSQL)
+
+## 啟動
+先確認資料庫已啟動(在專案根目錄執行 `docker compose up -d`,主機埠 5455)。
+
+```
+cd backend
+python -m venv .venv
+```
+啟用虛擬環境(擇一):
+```
+.venv\Scripts\activate          # Windows cmd
+.venv\Scripts\Activate.ps1      # Windows PowerShell
+source .venv/Scripts/activate    # Git Bash
+source .venv/bin/activate        # macOS/Linux
+```
+啟用後(提示字元前出現 `(.venv)`)安裝並啟動:
+```
+pip install -r requirements.txt
+python -m uvicorn app.main:app --port 8000
+```
+
+- 服務位址:http://localhost:8000
+- API 文件(Swagger):http://localhost:8000/docs
+- 健康檢查:http://localhost:8000/api/health
+- 開發時想要改程式自動重啟,加上 `--reload`。
+
+## 第一次啟動會做什麼
+1. 自動建立資料表(沒有使用 migration 工具,表已存在就略過)。
+2. 寫入展示資料:5 種金屬、5 項模擬商品與別名、2 位客戶、3 個帳號。
+3. 資料庫沒有任何價格時,立刻抓一次今日金屬價格。
+4. 啟動排程:每天 09:00(台灣時間)更新價格。
+
+展示帳號(密碼皆為 `demo1234`):`admin@demo.com`、`manager@demo.com`、`sales@demo.com`
+
+## 設定
+不設定也能跑,預設值在 `app/config.py`。要自訂時,複製 `.env.example` 成同目錄的環境設定檔再修改,或直接設定同名環境變數。
+
+| 變數 | 預設 | 說明 |
+| --- | --- | --- |
+| `DATABASE_URL` | `postgresql+psycopg://mqa:mqa@localhost:5455/mqa` | 資料庫連線字串 |
+| `JWT_SECRET` | 開發用字串 | 登入 token 簽章密鑰,正式環境務必更換 |
+| `CORS_ORIGINS` | `http://localhost:5173` | 允許的前端網址,逗號分隔 |
+| `SMTP_USER`、`SMTP_PASSWORD` | 空 | Gmail 信箱與應用程式密碼;留空則不寄信,只寫 log |
+
+## 目錄
+- `app/main.py`:應用程式入口、排程
+- `app/models.py`:資料表
+- `app/routers/`:API 端點(auth、products、quotes、orders、customers、prices、admin)
+- `app/services/pricing.py`:報價計算引擎(所有金額只在這裡算)
+- `app/services/prices.py`:每日抓價與手動價格
+- `app/services/email.py`、`notify.py`:Email 通知
+- `app/serializers.py`:依角色決定回傳欄位(sales 不含成本與毛利)
+- `app/seed.py`:展示資料,也可單獨執行 `python -m app.seed`
+
+## 重置資料
+在專案根目錄執行 `docker compose down -v` 會刪除資料庫 volume,下次啟動會重新建表並寫入展示資料。
