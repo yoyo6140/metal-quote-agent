@@ -1,23 +1,22 @@
 import { useState } from 'react'
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { roleName } from './api'
+import { ConfirmProvider } from '@/components/confirm'
 import { AuthProvider, useAuth } from './auth'
 import Admin from './pages/Admin'
 import Customers from './pages/Customers'
 import Login from './pages/Login'
 import OrderDetail from './pages/OrderDetail'
+import OrderNew from './pages/OrderNew'
 import Orders from './pages/Orders'
 import Prices from './pages/Prices'
-import QuoteDetail from './pages/QuoteDetail'
-import QuoteNew from './pages/QuoteNew'
-import Quotes from './pages/Quotes'
 
 function Shell() {
   const { user, loading, logout } = useAuth()
   const [open, setOpen] = useState(false)
   if (loading) return <p className="p-6">載入中…</p>
   if (!user) return <Navigate to="/login" replace />
-  const links: [string, string][] = [['/quotes', '報價'], ['/quotes/new', '新增報價'], ['/orders', '訂單'], ['/customers', '客戶'], ['/prices', '金屬價格']]
+  const links: [string, string][] = [['/orders', '報價與訂單'], ['/orders/new', '新增報價單'], ['/customers', '客戶'], ['/prices', '金屬價格']]
   if (user.role === 'admin') links.push(['/admin', '系統管理'])
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -39,15 +38,13 @@ function Shell() {
       </header>
       <main className="mx-auto max-w-6xl p-4">
         <Routes>
-          <Route path="/quotes" element={<Quotes />} />
-          <Route path="/quotes/new" element={<QuoteNew />} />
-          <Route path="/quotes/:id" element={<QuoteDetail />} />
           <Route path="/orders" element={<Orders />} />
+          <Route path="/orders/new" element={<OrderNew />} />
           <Route path="/orders/:id" element={<OrderDetail />} />
           <Route path="/customers" element={<Customers />} />
           <Route path="/prices" element={<Prices />} />
-          <Route path="/admin" element={user.role === 'admin' ? <Admin /> : <Navigate to="/quotes" />} />
-          <Route path="*" element={<Navigate to="/quotes" />} />
+          <Route path="/admin" element={user.role === 'admin' ? <Admin /> : <Navigate to="/orders" />} />
+          <Route path="*" element={<Navigate to="/orders" />} />
         </Routes>
       </main>
     </div>
@@ -56,8 +53,8 @@ function Shell() {
 
 export default function App() {
   return (
-    <BrowserRouter><AuthProvider>
+    <BrowserRouter><AuthProvider><ConfirmProvider>
       <Routes><Route path="/login" element={<Login />} /><Route path="/*" element={<Shell />} /></Routes>
-    </AuthProvider></BrowserRouter>
+    </ConfirmProvider></AuthProvider></BrowserRouter>
   )
 }

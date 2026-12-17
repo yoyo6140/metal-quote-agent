@@ -16,7 +16,7 @@ from ..serializers import product_out, user_out
 from ..services import pricing
 from ..services.prices import refresh_prices, set_manual_price
 from .prices import price_out
-from .quotes import today_tw
+from ..services.clock import today_tw
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(admin_only)])
 D = Decimal
@@ -48,12 +48,11 @@ def materials(db: Session = Depends(get_db)):
 # ---- 商品 ----
 class MatIn(BaseModel):
     material_id: int
-    ratio: Decimal = Field(gt=0, le=1)
+    grams: Decimal = Field(gt=0)  # 1 件用幾公克
 
 
 class ProductIn(BaseModel):
     name: str = Field(min_length=1)
-    unit_weight_g: Decimal = Field(gt=0)
     loss_rate: Decimal = Field(ge=0, lt=1)
     processing_fee: Decimal = Field(ge=0)
     base_margin: Decimal = Field(ge=0, lt=1)
@@ -63,16 +62,14 @@ class ProductIn(BaseModel):
 
 
 def apply_product(db: Session, p: Product, b: ProductIn) -> None:
-    if sum(m.ratio for m in b.materials) != D(1):
-        raise HTTPException(422, "配料比例加總必須為 100%")
     if len({m.material_id for m in b.materials}) != len(b.materials):
         raise HTTPException(422, "配料金屬不可重複")
-    for k in ("name", "unit_weight_g", "loss_rate", "processing_fee", "base_margin", "is_active"):
+    for k in ("name", "loss_rate", "processing_fee", "base_margin", "is_active"):
         setattr(p, k, getattr(b, k))
     p.materials.clear()
     p.aliases.clear()
     db.flush()
-    p.materials.extend(ProductMaterial(material_id=m.material_id, ratio=m.ratio) for m in b.materials)
+    p.materials.extend(ProductMaterial(material_id=m.material_id, grams=m.grams) for m in b.materials)
     p.aliases.extend(ProductAlias(alias=a) for a in dict.fromkeys(x.strip() for x in b.aliases) if a)
 
 
@@ -146,7 +143,8 @@ def put_settings(body: SettingsIn, db: Session = Depends(get_db)):
 # ---- 使用者 ----
 class UserIn(BaseModel):
     name: str = Field(min_length=1)
-    email: str = Field(min_length=3)
+    username: str = Field(min_length=2, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
+    email: str | None = None
     role: str = Field(pattern="^(admin|manager|sales)$")
     is_active: bool = True
     password: str | None = Field(default=None, min_length=6)
@@ -161,13 +159,13 @@ def list_users(db: Session = Depends(get_db)):
 def create_user(body: UserIn, db: Session = Depends(get_db)):
     if not body.password:
         raise HTTPException(422, "新增使用者需要密碼")
-    u = User(name=body.name, email=body.email, role=body.role, is_active=body.is_active, password_hash=hash_password(body.password))
+    u = User(name=body.name, username=body.username, email=(body.email or '').strip() or None, role=body.role, is_active=body.is_active, password_hash=hash_password(body.password))
     db.add(u)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Email 已被使用")
+        raise HTTPException(409, "帳號或信箱已被使用")
     return user_out(u)
 
 
@@ -178,14 +176,14 @@ def update_user(uid: int, body: UserIn, me: User = Depends(admin_only), db: Sess
         raise HTTPException(404, "找不到使用者")
     if u.id == me.id and (body.role != "admin" or not body.is_active):
         raise HTTPException(409, "不能停用自己或降低自己的角色")
-    u.name, u.email, u.role, u.is_active = body.name, body.email, body.role, body.is_active
+    u.name, u.username, u.email, u.role, u.is_active = body.name, body.username, (body.email or '').strip() or None, body.role, body.is_active
     if body.password:
         u.password_hash = hash_password(body.password)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Email 已被使用")
+        raise HTTPException(409, "帳號或信箱已被使用")
     return user_out(u)
 
 

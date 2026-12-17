@@ -13,13 +13,13 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 class LoginIn(BaseModel):
-    email: str
+    username: str
     password: str
 
 
 @router.post("/login")
 def login(body: LoginIn, db: Session = Depends(get_db)):
-    user = db.scalars(select(User).where(User.email == body.email)).first()
+    user = db.scalars(select(User).where(User.username == body.username)).first()
     if not user or not verify_password(body.password, user.password_hash):
         raise HTTPException(401, "帳號或密碼錯誤")
     if not user.is_active:

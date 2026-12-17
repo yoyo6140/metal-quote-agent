@@ -128,6 +128,21 @@
   body {
     @apply bg-background text-foreground;
     }
+  /* Tailwind v4 預設按鈕是一般游標,這裡統一改成手指;停用時不可點 */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="combobox"],
+  [role="checkbox"],
+  [role="option"],
+  summary,
+  select,
+  label[for] {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
   html {
     @apply font-sans;
     }
