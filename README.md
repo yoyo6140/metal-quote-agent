@@ -75,12 +75,14 @@ npm run dev
 - **換埠**:改 `docker-compose.yml` 左邊的主機埠,並同步修改 `DATABASE_URL`。
 
 ## CI
-`.github/workflows/ci.yml`:推到 `main`/`master` 或開 Pull Request 時,GitHub Actions 會自動驗證前後端。
+前後端各有獨立的 GitHub Actions 檔案,**只改前端時不會跑後端,反之亦然**(只有對應資料夾或自己的工作流程檔有變動才觸發)。推到 `main`/`master` 或開 Pull Request 時執行。
 
-| 工作 | 內容 |
-| --- | --- |
-| 後端 | 安裝套件 → `ruff check` → 語法編譯 → 以 PostgreSQL 服務實際啟動,驗證建表、展示資料、登入、權限與列表 API |
-| 前端 | `npm ci` → `npm run lint` → `npm run build`(含型別檢查) |
+| 檔案 | 觸發範圍 | 內容 |
+| --- | --- | --- |
+| `.github/workflows/ci-backend.yml` | `backend/**` | 安裝套件 → `ruff check` → 語法編譯 → 以 PostgreSQL 服務實際啟動,驗證建表、展示資料、登入、權限與列表 API |
+| `.github/workflows/ci-frontend.yml` | `frontend/**` | `npm ci` → `npm run lint` → `npm run build`(含型別檢查) |
+
+注意:只改根目錄文件(如 README、規格書)不會觸發任何 CI。
 
 本機想先跑同樣的檢查:
 ```

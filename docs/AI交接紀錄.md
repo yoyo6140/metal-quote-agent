@@ -2,12 +2,12 @@
 
 給接手的 AI 看的簡短狀態說明。**開始工作前先讀這份;完成一段工作後更新它。** 規格以 `AI agent 報價系統設計文件.md` 為準,這份只記「現況、決策、陷阱」。
 
-最後更新:2026-12-17(晚)
+最後更新:2026-12-17(CI 已拆成前後端兩個檔案)
 
 ## 現況
 - **第一階段(手動流程)已完成**:登入與三種角色、商品與客戶、每日抓價、新增報價單、審核、狀態切換、Email 通知、系統管理。
 - **第二階段(AI 聊天自動報價)尚未開始**:`/api/chat`、Claude 工具(`search_products`、`search_customers`、`create_order`、`get_today_prices`、`get_order`)都還沒做。
-- GitHub:`yoyo6140/metal-quote-agent`,`main` 已推送(2026-12-17 已改寫歷史移除舊 commit 的 Claude 共同作者並強制推送,commit 編號因此改變;本機備份分支 `backup-before-rewrite` 可刪);CI 設定在 `.github/workflows/ci.yml`,**尚未確認在 GitHub 上實際跑過**(後端用 Python 3.14)。
+- GitHub:`yoyo6140/metal-quote-agent`,`main` 已推送(2026-12-17 已改寫歷史移除舊 commit 的 Claude 共同作者並強制推送,commit 編號因此改變;本機備份分支 `backup-before-rewrite` 可刪);CI 分成 `.github/workflows/ci-backend.yml` 與 `ci-frontend.yml`(用 paths 篩選,只改一邊不會跑另一邊),**尚未確認在 GitHub 上實際跑過**(後端用 Python 3.14)。
 - 未 commit 的改動以 `git status` 為準。
 
 ## 技術與啟動
