@@ -1,5 +1,5 @@
 export type Role = 'admin' | 'manager' | 'sales'
-export interface User { id: number; name: string; email: string; role: Role; is_active: boolean }
+export interface User { id: number; name: string; username: string; email: string | null; role: Role; is_active: boolean }
 
 const KEY = 'mqa_token'
 export const getToken = () => localStorage.getItem(KEY)

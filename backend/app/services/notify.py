@@ -6,7 +6,7 @@ from .email import send_email
 
 
 def manager_emails(db) -> list[str]:
-    return [u.email for u in db.scalars(select(User).where(User.role.in_(["manager", "admin"]), User.is_active.is_(True)))]
+    return [u.email for u in db.scalars(select(User).where(User.role.in_(["manager", "admin"]), User.is_active.is_(True), User.email.is_not(None)))]
 
 
 def bg_send(to: list[str], subject: str, body: str, log_id: int | None = None) -> None:

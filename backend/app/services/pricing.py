@@ -52,12 +52,12 @@ def price_item(product: Product, qty: int, prices: dict[int, MaterialPrice], set
         p = prices.get(pm.material_id)
         if p is None:
             raise ValueError(f"缺少 {pm.material.name} 的價格")
-        material_sum += product.unit_weight_g * pm.ratio * p.price_twd_per_g
+        material_sum += pm.grams * p.price_twd_per_g
         snapshot.append(
             {
                 "code": pm.material.code,
                 "name": pm.material.name,
-                "ratio": str(pm.ratio),
+                "grams": str(pm.grams),
                 "price_twd_per_g": str(p.price_twd_per_g),
                 "price_date": p.price_date.isoformat(),
                 "source": p.source,

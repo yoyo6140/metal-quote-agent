@@ -1,7 +1,7 @@
 """每日抓價:金/銀/銅走免費 API,鐵/鎢模擬;失敗沿用前一日並標記。"""
 import logging
 import random
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 import httpx

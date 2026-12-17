@@ -49,11 +49,11 @@ npm run dev
 ## 展示帳號
 密碼皆為 `demo1234`
 
-| 角色 | 帳號 |
+| 角色 | 帳號(登入用) |
 | --- | --- |
-| 主管 admin | `admin@demo.com` |
-| 經理 manager | `manager@demo.com` |
-| 業務 sales | `sales@demo.com` |
+| 主管 admin | `admin` |
+| 經理 manager | `manager` |
+| 業務 sales | `sales` |
 
 ## 設定(選用)
 不設定也能跑,預設值已寫在 `backend/app/config.py`。要自訂時,複製 `backend/.env.example` 成 `backend/` 底下的環境設定檔再修改,或直接設定同名環境變數:
@@ -73,6 +73,20 @@ npm run dev
 - **後端啟動時連不上資料庫**:確認 `docker compose up -d` 已執行,且 5455 埠沒被佔用。
 - **價格抓取失敗**:沒網路或價格 API 無回應時,會沿用前一日價格並標示「價格未更新」;第一次啟動若就抓不到,則無價格可用,可用 admin 在「系統管理 → 價格」手動輸入。
 - **換埠**:改 `docker-compose.yml` 左邊的主機埠,並同步修改 `DATABASE_URL`。
+
+## CI
+`.github/workflows/ci.yml`:推到 `main`/`master` 或開 Pull Request 時,GitHub Actions 會自動驗證前後端。
+
+| 工作 | 內容 |
+| --- | --- |
+| 後端 | 安裝套件 → `ruff check` → 語法編譯 → 以 PostgreSQL 服務實際啟動,驗證建表、展示資料、登入、權限與列表 API |
+| 前端 | `npm ci` → `npm run lint` → `npm run build`(含型別檢查) |
+
+本機想先跑同樣的檢查:
+```
+cd backend && pip install -r requirements-dev.txt && ruff check app
+cd frontend && npm run lint && npm run build
+```
 
 ## 部署注意
 正式環境的 compose 不要對外開資料庫埠,後端以服務名稱連線(`@db:5432`)。

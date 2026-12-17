@@ -13,7 +13,8 @@ class User(Base):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
-    email: Mapped[str] = mapped_column(String(200), unique=True)
+    username: Mapped[str] = mapped_column(String(50), unique=True)  # 登入帳號
+    email: Mapped[str | None] = mapped_column(String(200), unique=True, nullable=True)  # 通知用信箱,與帳號分開
     role: Mapped[str] = mapped_column(String(20))  # admin / manager / sales
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     password_hash: Mapped[str] = mapped_column(String(200))
@@ -56,7 +57,6 @@ class Product(Base):
     __tablename__ = "products"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
-    unit_weight_g: Mapped[Decimal] = mapped_column(Numeric(12, 4))
     loss_rate: Mapped[Decimal] = mapped_column(Numeric(8, 6))
     processing_fee: Mapped[Decimal] = mapped_column(Numeric(12, 4))
     base_margin: Mapped[Decimal] = mapped_column(Numeric(8, 6))
@@ -69,7 +69,7 @@ class ProductMaterial(Base):
     __tablename__ = "product_materials"
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), primary_key=True)
     material_id: Mapped[int] = mapped_column(ForeignKey("materials.id"), primary_key=True)
-    ratio: Mapped[Decimal] = mapped_column(Numeric(8, 6))
+    grams: Mapped[Decimal] = mapped_column(Numeric(12, 4))  # 1 件用幾公克
     material: Mapped[Material] = relationship(lazy="selectin")
 
 
@@ -85,28 +85,34 @@ class PricingSetting(Base):
     value: Mapped[str] = mapped_column(Text)
 
 
-class Quote(Base):
-    __tablename__ = "quotes"
+class Order(Base):
+    """報價與訂單合一:新增時為「待報價」,之後依狀態流程推進。"""
+    __tablename__ = "orders"
     id: Mapped[int] = mapped_column(primary_key=True)
-    quote_no: Mapped[str] = mapped_column(String(30), unique=True)
+    order_no: Mapped[str] = mapped_column(String(30), unique=True)
     sales_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"))
+    notify_customer: Mapped[bool] = mapped_column(Boolean, default=False)
     source: Mapped[str] = mapped_column(String(10), default="manual")  # ai / manual
     raw_input: Mapped[str | None] = mapped_column(Text, nullable=True)
     price_date: Mapped[date] = mapped_column(Date)
     total_amount: Mapped[Decimal] = mapped_column(Money, default=0)
-    status: Mapped[str] = mapped_column(String(10), default="待審核")
+    # 待報價 / 待審核 / 已下單 / 生產中 / 已出貨 / 已交付 / 已拒絕 / 已取消
+    status: Mapped[str] = mapped_column(String(10), default="待報價")
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reject_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     sales: Mapped[User] = relationship(foreign_keys=[sales_id], lazy="selectin")
-    items: Mapped[list["QuoteItem"]] = relationship(cascade="all, delete-orphan", lazy="selectin", order_by="QuoteItem.id")
+    customer: Mapped[Customer] = relationship(lazy="selectin")
+    items: Mapped[list["OrderItem"]] = relationship(cascade="all, delete-orphan", lazy="selectin", order_by="OrderItem.id")
+    logs: Mapped[list["OrderStatusLog"]] = relationship(lazy="selectin", order_by="OrderStatusLog.id")
 
 
-class QuoteItem(Base):
-    __tablename__ = "quote_items"
+class OrderItem(Base):
+    __tablename__ = "order_items"
     id: Mapped[int] = mapped_column(primary_key=True)
-    quote_id: Mapped[int] = mapped_column(ForeignKey("quotes.id"))
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     qty: Mapped[int] = mapped_column(Integer)
     material_cost: Mapped[Decimal] = mapped_column(Money)
@@ -119,22 +125,6 @@ class QuoteItem(Base):
     line_total: Mapped[Decimal] = mapped_column(Numeric(18, 0))
     price_snapshot: Mapped[dict] = mapped_column(JSON)
     product: Mapped[Product] = relationship(lazy="selectin")
-
-
-class Order(Base):
-    __tablename__ = "orders"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    order_no: Mapped[str] = mapped_column(String(30), unique=True)
-    quote_id: Mapped[int] = mapped_column(ForeignKey("quotes.id"), unique=True)
-    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"))
-    notify_customer: Mapped[bool] = mapped_column(Boolean, default=False)
-    total_amount: Mapped[Decimal] = mapped_column(Money)
-    status: Mapped[str] = mapped_column(String(10), default="已下單")
-    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    quote: Mapped[Quote] = relationship(lazy="selectin")
-    customer: Mapped[Customer] = relationship(lazy="selectin")
-    logs: Mapped[list["OrderStatusLog"]] = relationship(lazy="selectin", order_by="OrderStatusLog.id")
 
 
 class OrderStatusLog(Base):

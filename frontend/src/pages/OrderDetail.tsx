@@ -1,37 +1,114 @@
-import { Input } from '@/components/ui/input'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { api, money, price } from '../api'
-import { Badge, btnDanger, btnPrimary, Card, Err, Table, useLoad } from '../ui'
+import { useParams } from 'react-router-dom'
+import { useConfirm } from '@/components/confirm'
+import { Input } from '@/components/ui/input'
+import { api, money, pct, price } from '../api'
+import { Badge, btnDanger, btnGhost, btnPrimary, Card, Err, Table, useLoad } from '../ui'
+
+function ItemRow({ it, oid, editable, showCost, onSaved, onError }: any) {
+  const [qty, setQty] = useState(String(it.qty))
+  const [unit, setUnit] = useState(String(it.final_unit_price))
+  const dirty = Number(qty) !== it.qty || Number(unit) !== it.final_unit_price
+  const save = async () => {
+    try {
+      const body: any = {}
+      if (Number(qty) !== it.qty) body.qty = Number(qty)
+      // 只改數量時由系統重算建議單價;有改單價才送出單價
+      if (Number(unit) !== it.final_unit_price) body.unit_price = Number(unit)
+      onSaved(await api(`/api/orders/${oid}/items/${it.id}`, 'PATCH', body))
+    } catch (e: any) { onError(e.message) }
+  }
+  return (
+    <tr>
+      <td className="px-2 py-2">{it.product_name}</td>
+      <td className="px-2">{editable ? <Input className="w-24" type="number" min={1} value={qty} onChange={e => setQty(e.target.value)} /> : it.qty.toLocaleString()}</td>
+      <td className="px-2">{editable ? <Input className="w-28" type="number" step="0.01" value={unit} onChange={e => setUnit(e.target.value)} /> : price(it.final_unit_price)}</td>
+      <td className="px-2 whitespace-nowrap">{it.volume_discount > 0 ? `毛利 −${(it.volume_discount * 100).toFixed(0)}%` : '無'}</td>
+      <td className="px-2 whitespace-nowrap">{money(it.line_total)}</td>
+      {showCost && <><td className="px-2">{price(it.total_cost)}</td><td className="px-2">{pct(it.final_margin)}</td></>}
+      {editable && <td className="px-2"><button className={btnGhost} disabled={!dirty} onClick={save}>儲存</button></td>}
+    </tr>
+  )
+}
 
 export default function OrderDetail() {
   const { id } = useParams()
   const { data: o, error, setData } = useLoad(() => api<any>(`/api/orders/${id}`), [id])
-  const [note, setNote] = useState('')
   const [err, setErr] = useState('')
+  const [note, setNote] = useState('')
+  const { confirm, ask } = useConfirm()
   if (!o) return <Err msg={error} />
+  const canReview = o.total_cost !== undefined // 只有經理/主管拿得到成本欄位
+  const editable = o.status === '待報價' || o.status === '待審核'
+  const act = async (fn: () => Promise<any>) => { setErr(''); try { setData(await fn()) } catch (e: any) { setErr(e.message) } }
   const change = async (status: string) => {
-    if (status === '已取消' && !confirm('確定取消這張訂單?')) return
-    setErr('')
-    try { setData(await api(`/api/orders/${o.id}/status`, 'PATCH', { status, note: note || null })); setNote('') } catch (e: any) { setErr(e.message) }
+    const cancel = status === '已取消'
+    if (!await confirm({
+      title: cancel ? '取消訂單' : `切換為「${status}」`,
+      description: cancel ? `確定要取消 ${o.order_no}?取消後無法復原。` : `確定把 ${o.order_no} 由「${o.status}」切換為「${status}」?會寄 Email 通知相關人員。`,
+      confirmText: cancel ? '取消訂單' : '確認切換', danger: cancel,
+    })) return
+    act(async () => { const r = await api(`/api/orders/${o.id}/status`, 'PATCH', { status, note: note || null }); setNote(''); return r })
   }
+  const submit = async () => {
+    if (!await confirm({ title: '確認要買,送審', description: `確定客戶要買?${o.order_no} 會變成「待審核」並通知經理。審核期間仍可修改單價與數量。`, confirmText: '送審' })) return
+    act(() => api(`/api/orders/${o.id}/submit`, 'POST'))
+  }
+  const approve = async () => {
+    if (!await confirm({ title: '核可並下單', description: `核可 ${o.order_no}(合計 ${money(o.total_amount)})後會直接變成「已下單」,價格與數量將鎖定。`, confirmText: '核可' })) return
+    act(() => api(`/api/orders/${o.id}/approve`, 'POST'))
+  }
+  const reject = async () => {
+    const reason = await ask({ title: '拒絕這張單據', description: `拒絕後 ${o.order_no} 成為終點,不能再修改,業務需重新新增。`, reasonLabel: '拒絕原因(必填)', confirmText: '確認拒絕', danger: true })
+    if (reason) act(() => api(`/api/orders/${o.id}/reject`, 'POST', { reason }))
+  }
+  const head = ['商品', '數量', '單價', '量大折扣', '小計', ...(canReview ? ['成本/件', '毛利率'] : []), ...(editable ? [''] : [])]
   return (
     <div className="space-y-4">
       <Card className="space-y-1">
         <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-bold">{o.order_no}</h2><Badge s={o.status} />
-          <span className="ml-auto text-sm text-muted-foreground">客戶:{o.customer_name} · 業務:{o.sales_name}</span></div>
-        <p className="text-sm">來源報價:<Link className="text-primary underline" to={`/quotes/${o.quote_id}`}>{o.quote_no}</Link> · 合計 <b>{money(o.total_amount)}</b></p>
+          <span className="ml-auto text-sm text-muted-foreground">客戶:{o.customer_name} · 業務:{o.sales_name} · 價格日期 {o.price_date}</span></div>
+        {o.raw_input && <p className="text-sm text-muted-foreground">原始輸入:{o.raw_input}</p>}
+        {o.alerts.map((a: any) => <p key={a.name} className="text-sm text-amber-700">⚠ {a.name}價格較前一日{a.change_pct > 0 ? '上漲' : '下跌'} {Math.abs(a.change_pct * 100).toFixed(1)}%</p>)}
+        {o.price_stale && <p className="text-sm text-amber-700">⚠ 部分金屬價格未更新(沿用前一日)</p>}
+        {o.status === '已拒絕' && <p className="text-sm text-red-700">拒絕原因:{o.reject_reason}</p>}
       </Card>
-      <Card><Table head={['商品', '數量', '單價', '小計']}>
-        {o.items.map((it: any) => <tr key={it.id}><td className="px-2 py-2">{it.product_name}</td><td className="px-2">{it.qty.toLocaleString()}</td><td className="px-2">{price(it.final_unit_price)}</td><td className="px-2">{money(it.line_total)}</td></tr>)}
-      </Table></Card>
-      {o.next_statuses.length > 0 && (
-        <Card className="space-y-2"><h3 className="font-bold">切換狀態</h3>
-          <Input placeholder="備註(選填)" value={note} onChange={e => setNote(e.target.value)} /><Err msg={err} />
-          <div className="flex gap-2">{o.next_statuses.map((s: string) => <button key={s} className={s === '已取消' ? btnDanger : btnPrimary} onClick={() => change(s)}>{s === '已取消' ? '取消訂單' : `切換為「${s}」`}</button>)}</div>
-          <p className="text-xs text-muted-foreground">每次切換會寄 Email 通知業務與所有經理。</p>
+      <Card>
+        <Table head={head}>
+          {o.items.map((it: any) => <ItemRow key={`${it.id}-${it.qty}-${it.final_unit_price}`} it={it} oid={o.id} editable={editable} showCost={canReview} onSaved={setData} onError={setErr} />)}
+        </Table>
+        <div className="mt-3 flex flex-wrap justify-end gap-6 text-right">
+          {canReview && <span className="text-sm text-muted-foreground">總成本 {money(o.total_cost)} · 毛利率 {pct(o.total_margin)}</span>}
+          <b>合計 {money(o.total_amount)}</b>
+        </div>
+      </Card>
+      <Err msg={err} />
+
+      {o.status === '待報價' && (
+        <Card className="space-y-2">
+          <p className="text-sm text-muted-foreground">客戶確定要買時,按下「確認要買」送交經理審核。送審前可修改單價與數量。</p>
+          <div><button className={btnPrimary} onClick={submit}>確認要買,送審</button></div>
         </Card>
       )}
+
+      {o.status === '待審核' && canReview && (
+        <Card className="space-y-2">
+          <div className="flex gap-2">
+            <button className={btnPrimary} onClick={approve}>核可(下單)</button>
+            <button className={btnDanger} onClick={reject}>拒絕</button>
+          </div>
+        </Card>
+      )}
+      {o.status === '待審核' && !canReview && <Card className="text-sm text-muted-foreground">已送審,等待經理審核中。審核期間仍可修改單價與數量。</Card>}
+
+      {o.next_statuses.length > 0 && (
+        <Card className="space-y-2"><h3 className="font-bold">切換狀態</h3>
+          <Input placeholder="備註(選填)" value={note} onChange={e => setNote(e.target.value)} />
+          <div className="flex gap-2">{o.next_statuses.map((s: string) => <button key={s} className={s === '已取消' ? btnDanger : btnPrimary} onClick={() => change(s)}>{s === '已取消' ? '取消訂單' : `切換為「${s}」`}</button>)}</div>
+          <p className="text-xs text-muted-foreground">每次切換會寄 Email 通知業務與所有經理{o.notify_customer ? ',並通知客戶' : ''}。已出貨後不可取消。</p>
+        </Card>
+      )}
+
       <Card><h3 className="mb-2 font-bold">狀態紀錄</h3>
         <Table head={['時間', '變更', '備註', 'Email']}>
           {[...o.logs].reverse().map((l: any, i: number) => (

@@ -31,7 +31,7 @@ python -m uvicorn app.main:app --port 8000
 3. 資料庫沒有任何價格時,立刻抓一次今日金屬價格。
 4. 啟動排程:每天 09:00(台灣時間)更新價格。
 
-展示帳號(密碼皆為 `demo1234`):`admin@demo.com`、`manager@demo.com`、`sales@demo.com`
+展示帳號(密碼皆為 `demo1234`):帳號 `admin`、`manager`、`sales`
 
 ## 設定
 不設定也能跑,預設值在 `app/config.py`。要自訂時,複製 `.env.example` 成同目錄的環境設定檔再修改,或直接設定同名環境變數。
@@ -46,12 +46,15 @@ python -m uvicorn app.main:app --port 8000
 ## 目錄
 - `app/main.py`:應用程式入口、排程
 - `app/models.py`:資料表
-- `app/routers/`:API 端點(auth、products、quotes、orders、customers、prices、admin)
+- `app/routers/`:API 端點(auth、products、orders、customers、prices、admin)
 - `app/services/pricing.py`:報價計算引擎(所有金額只在這裡算)
 - `app/services/prices.py`:每日抓價與手動價格
 - `app/services/email.py`、`notify.py`:Email 通知
 - `app/serializers.py`:依角色決定回傳欄位(sales 不含成本與毛利)
 - `app/seed.py`:展示資料,也可單獨執行 `python -m app.seed`
+
+## 開發用檢查
+`pip install -r requirements-dev.txt` 會多裝 ruff,執行 `ruff check app` 檢查程式碼(設定在 `ruff.toml`)。GitHub Actions 也會跑同樣的檢查。
 
 ## 重置資料
 在專案根目錄執行 `docker compose down -v` 會刪除資料庫 volume,下次啟動會重新建表並寫入展示資料。

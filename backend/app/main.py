@@ -10,8 +10,9 @@ from sqlalchemy import select
 from .config import settings
 from .db import SessionLocal
 from .models import MaterialPrice
-from .routers import admin, auth, customers, orders, prices, products, quotes
+from .routers import admin, auth, customers, orders, prices, products
 from .seed import seed
+from .services.clock import today_tw
 from .services.prices import refresh_prices
 
 log = logging.getLogger("app")
@@ -19,7 +20,7 @@ log = logging.getLogger("app")
 
 def daily_refresh() -> None:
     with SessionLocal() as db:
-        for m in refresh_prices(db, quotes.today_tw()):
+        for m in refresh_prices(db, today_tw()):
             log.info("price refresh: %s", m)
 
 
@@ -40,7 +41,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Metal Quote Agent", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
                    allow_methods=["*"], allow_headers=["*"])
-for r in (auth, products, quotes, customers, orders, prices, admin):
+for r in (auth, products, customers, orders, prices, admin):
     app.include_router(r.router)
 
 
