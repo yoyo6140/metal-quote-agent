@@ -9,6 +9,10 @@ function ItemRow({ it, oid, editable, showCost, onSaved, onError }: any) {
   const [qty, setQty] = useState(String(it.qty))
   const [unit, setUnit] = useState(String(it.final_unit_price))
   const dirty = Number(qty) !== it.qty || Number(unit) !== it.final_unit_price
+  // 編輯中即時預覽小計與毛利率(儲存後以後端計算結果為準)
+  const u = Number(unit) > 0 ? Number(unit) : 0
+  const liveTotal = editable && dirty ? Math.round(u * (Number(qty) || 0)) : it.line_total
+  const liveMargin = showCost && editable && dirty && u > 0 ? (u - it.total_cost) / u : it.final_margin
   const save = async () => {
     try {
       const body: any = {}
@@ -24,8 +28,8 @@ function ItemRow({ it, oid, editable, showCost, onSaved, onError }: any) {
       <td className="px-2">{editable ? <Input className="w-24" type="number" min={1} value={qty} onChange={e => setQty(e.target.value)} /> : it.qty.toLocaleString()}</td>
       <td className="px-2">{editable ? <Input className="w-28" type="number" step="0.01" value={unit} onChange={e => setUnit(e.target.value)} /> : price(it.final_unit_price)}</td>
       <td className="px-2 whitespace-nowrap">{it.volume_discount > 0 ? `毛利 −${(it.volume_discount * 100).toFixed(0)}%` : '無'}</td>
-      <td className="px-2 whitespace-nowrap">{money(it.line_total)}</td>
-      {showCost && <><td className="px-2">{price(it.total_cost)}</td><td className="px-2">{pct(it.final_margin)}</td></>}
+      <td className="px-2 whitespace-nowrap">{money(liveTotal)}</td>
+      {showCost && <><td className="px-2">{price(it.total_cost)}</td><td className={`px-2 ${editable && dirty ? 'font-medium text-primary' : ''}`}>{pct(liveMargin)}</td></>}
       {editable && <td className="px-2"><button className={btnGhost} disabled={!dirty} onClick={save}>儲存</button></td>}
     </tr>
   )
