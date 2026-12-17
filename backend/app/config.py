@@ -1,0 +1,19 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    # 設定從環境變數讀取(也支援 backend 目錄下的 dotenv 檔)
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+psycopg://mqa:mqa@localhost:5455/mqa"
+    jwt_secret: str = "dev-only-secret-change-me-in-production-0000"
+    jwt_hours: int = 12
+    cors_origins: str = "http://localhost:5173"
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 465
+    timezone: str = "Asia/Taipei"
+
+
+settings = Settings()

@@ -1,0 +1,26 @@
+export type Role = 'admin' | 'manager' | 'sales'
+export interface User { id: number; name: string; email: string; role: Role; is_active: boolean }
+
+const KEY = 'mqa_token'
+export const getToken = () => localStorage.getItem(KEY)
+export const setToken = (t: string | null) => (t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY))
+
+export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (res.status === 401 && !path.includes('/auth/login')) { setToken(null); location.href = '/login' }
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const d = data.detail
+    throw new Error(typeof d === 'string' ? d : Array.isArray(d) ? d.map((x: any) => x.msg).join(';') : '發生錯誤')
+  }
+  return data
+}
+
+export const money = (n: number) => 'NT$' + Math.round(n).toLocaleString()
+export const price = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+export const pct = (n: number | null | undefined, d = 1) => (n == null ? '-' : (n * 100).toFixed(d) + '%')
+export const roleName: Record<Role, string> = { admin: '主管', manager: '經理', sales: '業務' }
