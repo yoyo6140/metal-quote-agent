@@ -38,6 +38,8 @@
 - **客戶可刪除(軟刪除)**:`DELETE /api/customers/{id}` 限經理、主管;客戶沒有訂單,或訂單都已結束(已完成、已拒絕、已取消)才可刪;只標記 `customers.is_deleted`,歷史訂單的客戶名稱照舊。清單、下拉選單、新建單據都排除已刪除客戶。這是新欄位,舊資料庫要手動 `ALTER TABLE customers ADD COLUMN is_deleted boolean NOT NULL DEFAULT false`(本機資料庫已做)。
 - **已移除「金屬漲跌」提醒規則**(使用者要求):單據列表/詳情不再顯示 ⚠ 漲跌提醒,金屬價格頁只顯示漲跌幅數字、不標警示;「規則」頁只剩量大折扣級距。`price_stale`(價格未更新)提醒仍保留。
 - **展示資料(空資料庫才建立)**:`seed.py` 讀 `seed_data.py`,完全空的資料庫會建立 6 帳號、8 客戶、10 商品、固定金屬價格(昨天與前天各一筆,銀漲幅 >3% 會有警示)與 22 張涵蓋所有狀態的訂單(金額走正式的 `order/service.py` 計算)。啟動時若今天沒有價格仍會抓一次。**gold test**:`backend/gold/seed_stats.py` 統計並與 `gold/seed_gold.json` 比對(`python -m gold.seed_stats`);改 `seed_data.py` 後要 `--write` 更新標準答案。已用全新資料庫驗證過(建立、重複執行、再建一次結果一致、故意改資料會失敗),使用者既有資料庫未動。
+- **配料公克數一律整數、商品不計損耗**(使用者拍板):已移除 `products.loss_rate`,`product_materials.grams` 為整數;材料成本 = Σ(公克 × 單價)。展示商品的配方因此改成整數(例如鍍金連接器端子 = 銅 8 g + 金 1 g,金子貴所以訂單數量很小),gold 標準答案已重建。舊資料庫要手動 `ALTER TABLE products DROP COLUMN loss_rate; ALTER TABLE product_materials ALTER COLUMN grams TYPE integer USING round(grams)::integer`(本機已做並重新 seed)。舊訂單的快照仍有小數公克與 `loss_rate`,不影響顯示。
+- 「金屬價格」頁標題右側有「前往設定」(僅 admin),連到系統管理的價格分頁。
 - 介面:確認/刪除/取消/核可/送審/切換狀態/覆蓋價格一律彈窗確認(`components/confirm.tsx` 的 `useConfirm`);新增、編輯使用者與商品用彈窗;訂單列表每頁 12 筆,有搜尋、日期區間、狀態篩選;價格走勢圖已移除(後端 history API 保留);登入頁可顯示密碼;按鈕統一手指游標。
 
 ## 待決與未做

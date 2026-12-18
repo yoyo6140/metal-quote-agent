@@ -1,12 +1,20 @@
+import { Link } from 'react-router-dom'
 import { api, pct } from '../api'
-import { Card, Err, Table, useLoad } from '../ui'
+import { useAuth } from '../auth'
+import { btnGhost, Card, Err, Table, useLoad } from '../ui'
 
 const srcName: Record<string, string> = { api: 'API', simulated: '模擬', manual: '手動' }
 
 export default function Prices() {
+  const { user } = useAuth()
   const { data, error } = useLoad(() => api<any[]>('/api/prices/today'))
   return (
-    <Card><h2 className="mb-2 font-bold">今日金屬價格(NT$/g)</h2><Err msg={error} />
+    <Card>
+      <div className="mb-2 flex items-center">
+        <h2 className="font-bold">今日金屬價格(NT$/g)</h2>
+        {user?.role === 'admin' && <Link to="/admin" className={btnGhost + ' ml-auto'}>前往設定</Link>}
+      </div>
+      <Err msg={error} />
       <Table head={['金屬', '價格日期', '單價', '較前日', '來源', '']}>
         {data?.map(p => (
           <tr key={p.code}>
