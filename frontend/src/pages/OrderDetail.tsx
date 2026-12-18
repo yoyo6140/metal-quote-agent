@@ -75,13 +75,17 @@ export default function OrderDetail() {
     if (!await confirm({
       title: cancel ? '取消訂單' : `切換為「${status}」`,
       description: cancel ? `確定要取消 ${o.order_no}?取消後無法復原。` : `確定把 ${o.order_no} 由「${o.status}」切換為「${status}」?會寄 Email 通知相關人員。`,
-      confirmText: cancel ? '取消訂單' : '確認切換', danger: cancel,
+      confirmText: cancel ? '取消訂單' : '確認切換', cancelText: cancel ? '返回' : undefined, danger: cancel,
     })) return
     act(async () => { const r = await api(`/api/orders/${o.id}/status`, 'PATCH', { status, note: note || null }); setNote(''); return r })
   }
   const submit = async () => {
     if (!await confirm({ title: '確認要買,送審', description: `確定客戶要買?${o.order_no} 會變成「待審核」並通知經理。審核期間仍可修改單價與數量。`, confirmText: '送審' })) return
     act(() => api(`/api/orders/${o.id}/submit`, 'POST'))
+  }
+  const cancelQuote = async () => {
+    if (!await confirm({ title: '取消報價', description: `客戶不買了?${o.order_no} 會變成「已取消」,之後不能再修改或送審。`, confirmText: '取消報價', cancelText: '返回', danger: true })) return
+    act(() => api(`/api/orders/${o.id}/cancel`, 'POST'))
   }
   const approve = async () => {
     if (!await confirm({ title: '核可並下單', description: `核可 ${o.order_no}(合計 ${money(o.total_amount)})後會直接變成「已下單」,價格與數量將鎖定。`, confirmText: '核可' })) return
@@ -115,8 +119,11 @@ export default function OrderDetail() {
 
       {o.status === '待報價' && (
         <Card className="space-y-2">
-          <p className="text-sm text-muted-foreground">客戶確定要買時,按下「確認要買」送交經理審核。送審前可修改單價與數量。</p>
-          <div className="flex justify-end"><button className={btnPrimary} onClick={submit}>確認要買,送審</button></div>
+          <p className="text-sm text-muted-foreground">客戶確定要買時,按下「確認要買」送交經理審核;客戶不買就取消報價。送審前可修改單價與數量。</p>
+          <div className="flex justify-end gap-2">
+            <button className={btnPrimary} onClick={submit}>確認要買,送審</button>
+            <button className={btnDanger} onClick={cancelQuote}>取消報價</button>
+          </div>
         </Card>
       )}
 

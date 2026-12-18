@@ -206,6 +206,20 @@ def submit(oid: int, bg: BackgroundTasks, db: Session = Depends(get_db), user: U
     db.commit()
     bg.add_task(bg_send, manager_emails(db), f"[待審核] {o.order_no}",
                 f"業務 {o.sales.name} 送審了 {o.order_no}(客戶:{o.customer.name}),合計 NT${o.total_amount:,.0f},請審核。", log.id)
+    db.refresh(o)
+    return out(db, o, user)
+
+
+@router.post("/{oid}/cancel")
+def cancel_quote(oid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """報價未成交:待報價 → 已取消(終點)。業務只能取消自己的單;不寄信。"""
+    o = load_order(db, oid, user)
+    if o.status != "待報價":
+        raise HTTPException(409, "只有待報價的單據可取消;已送審的單請經理拒絕")
+    add_log(db, o, "已取消", user, "報價未成交,取消")
+    o.status = "已取消"
+    db.commit()
+    db.refresh(o)  # 重新載入,回傳的狀態紀錄才會包含這次取消
     return out(db, o, user)
 
 
@@ -220,6 +234,7 @@ def approve(oid: int, bg: BackgroundTasks, db: Session = Depends(get_db), user: 
     db.commit()
     bg.add_task(bg_send, recipients(db, o), f"[已下單] {o.order_no}",
                 f"{user.name} 已核可 {o.order_no}(客戶:{o.customer.name}),合計 NT${o.total_amount:,.0f},狀態為「已下單」。", log.id)
+    db.refresh(o)
     return out(db, o, user)
 
 
@@ -234,6 +249,7 @@ def reject(oid: int, body: RejectIn, bg: BackgroundTasks, db: Session = Depends(
     o.status, o.reviewed_by, o.reviewed_at, o.reject_reason = "已拒絕", user.id, datetime.now(timezone.utc), reason
     db.commit()
     bg.add_task(bg_send, [o.sales.email], f"[已拒絕] {o.order_no}", f"{user.name} 拒絕了 {o.order_no}。原因:{reason}", log.id)
+    db.refresh(o)
     return out(db, o, user)
 
 

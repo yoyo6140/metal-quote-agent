@@ -36,7 +36,7 @@ function Card({ c }: { c: ChatCard }) {
 
 const SUGGESTIONS = ['幫宏達電子報價:銀銅電接點 500 件', '鎢銅電極 100 件要多少錢?', '今天金價多少?']
 
-export function ChatPanel({ messages, busy, onSend, onClose }: { messages: ChatMsg[]; busy: boolean; onSend: (text: string) => void; onClose: () => void }) {
+export function ChatPanel({ messages, busy, remaining, onSend, onClose }: { messages: ChatMsg[]; busy: boolean; remaining: number | null; onSend: (text: string) => void; onClose: () => void }) {
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [messages, busy])
@@ -48,7 +48,7 @@ export function ChatPanel({ messages, busy, onSend, onClose }: { messages: ChatM
       <div className="flex items-center border-b px-4 py-2.5">
         <div>
           <h2 className="font-bold">AI 報價助理</h2>
-          <p className="text-xs text-muted-foreground">金額由系統計算,AI 只負責理解與回覆</p>
+          <p className="text-xs text-muted-foreground">金額由系統計算,AI 只負責理解與回覆{remaining != null && `・今日剩餘 ${remaining} 次`}</p>
         </div>
         <button aria-label="隱藏對話視窗" className="ml-auto cursor-pointer rounded-md px-2 py-1 text-lg leading-none text-muted-foreground hover:bg-muted" onClick={onClose}>✕</button>
       </div>
