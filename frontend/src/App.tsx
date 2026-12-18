@@ -29,9 +29,9 @@ function Shell() {
     setChat(next)
     setChatBusy(true)
     try {
-      const r = await api<{ reply: string; cards: ChatMsg['cards']; choices: ChatMsg['choices']; remaining: number | null }>('/api/chat', 'POST',
+      const r = await api<{ reply: string; cards: ChatMsg['cards']; choices: ChatMsg['choices']; actions: ChatMsg['actions']; remaining: number | null }>('/api/chat', 'POST',
         { messages: next.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })) })
-      setChat(c => [...c, { role: 'assistant', text: r.reply, cards: r.cards, choices: r.choices }])
+      setChat(c => [...c, { role: 'assistant', text: r.reply, cards: r.cards, choices: r.choices, actions: r.actions }])
       setChatRemaining(r.remaining)
     } catch (e) {
       setChat(c => [...c, { role: 'assistant', text: (e as Error).message, error: true }])
@@ -79,7 +79,7 @@ function Shell() {
           <Route path="*" element={<Navigate to="/overview" />} />
         </Routes>
       </div></main>
-      {chatOpen && <ChatPanel messages={chat} busy={chatBusy} remaining={chatRemaining} onSend={sendChat} onClose={() => toggleChat(false)} />}
+      {chatOpen && <ChatPanel messages={chat} busy={chatBusy} remaining={chatRemaining} onSend={sendChat} onAction={(text, card) => setChat(c => [...c, { role: 'assistant', text, cards: [card] }])} onClose={() => toggleChat(false)} />}
       </div>
     </div>
   )

@@ -75,7 +75,9 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
 
     cards: list = []
     choices: list = []
-    t1, t2, t3 = tools.cards.set(cards), tools.choices.set(choices), tools.raw_input.set(body.messages[-1].text)
+    actions: list = []
+    t1, t2, t3, t4 = (tools.cards.set(cards), tools.choices.set(choices), tools.raw_input.set(body.messages[-1].text),
+                      tools.actions.set(actions))
     reply = ""
     try:
         async for ev in runner.run_async(user_id=str(user.id), session_id=session.id, new_message=_content("user", body.messages[-1].text)):
@@ -85,5 +87,5 @@ async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = D
         log.exception("chat 失敗")
         raise HTTPException(502, "AI 助理暫時無法回應,請稍後再試") from e
     finally:
-        tools.cards.reset(t1), tools.choices.reset(t2), tools.raw_input.reset(t3)
-    return {"reply": reply or "(沒有回覆)", "cards": cards, "choices": choices, "remaining": remaining}
+        tools.cards.reset(t1), tools.choices.reset(t2), tools.raw_input.reset(t3), tools.actions.reset(t4)
+    return {"reply": reply or "(沒有回覆)", "cards": cards, "choices": choices, "actions": actions, "remaining": remaining}
