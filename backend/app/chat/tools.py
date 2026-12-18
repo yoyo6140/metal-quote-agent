@@ -8,7 +8,7 @@ import logging
 import os
 from contextvars import ContextVar
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import BackgroundTasks, HTTPException
 from google.adk.tools import ToolContext
@@ -75,21 +75,42 @@ def _card(o: dict) -> dict:
     if lst is not None:
         lst.append(o)
     slim = {k: o[k] for k in ("id", "order_no", "status", "customer_name", "total_amount", "price_date", "price_stale")}
-    slim["items"] = [{k: i[k] for k in ("id", "product_name", "qty", "volume_discount", "final_unit_price", "line_total")} for i in o["items"]]
-    slim["note"] = "報價卡已顯示給使用者,不要在回覆中重複列出金額。"
+    slim["items"] = []
+    for i in o["items"]:
+        item = {k: i[k] for k in ("id", "product_name", "qty", "volume_discount", "final_unit_price", "line_total")}
+        if "total_cost" in i:  # 只有經理、主管的資料有成本(由 order_out 依角色決定),業務沒有這些欄位
+            item["unit_cost"] = i["total_cost"]
+            item["margin_pct"] = _pct(i["final_margin"])
+        slim["items"].append(item)
+    # 原始輸入、拒絕原因、狀態紀錄(含每次變更的備註):使用者問「備註寫什麼」「為什麼被拒絕」時要查得到
+    for k in ("sales_name", "raw_input", "reject_reason"):
+        if o.get(k):
+            slim[k] = o[k]
+    if "logs" in o:
+        slim["logs"] = [{"from": lg["from_status"], "to": lg["to_status"], "note": lg["note"], "at": lg["changed_at"]} for lg in o["logs"]]
+    if "total_cost" in o:
+        slim["total_cost"] = o["total_cost"]
+        slim["margin_pct"] = _pct(o["total_margin"])
+    slim["note"] = "報價卡已顯示給使用者,不要主動重複列出金額;使用者問到的數字(例如毛利率)直接引用這裡的值。"
     return slim
+
+
+def _pct(x) -> str:
+    """0.179974 → "18.0%"(四捨五入到小數一位),讓模型直接引用,不必自己換算。"""
+    return f"{(Decimal(str(x)) * 100).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}%"
 
 
 ROLE_NAMES = {"admin": "主管", "manager": "經理", "sales": "業務"}
 ROLE_SCOPE = {
-    "admin": "可查詢全部單據與成本、毛利;可建立、修改待報價/待審核的單並送審。",
-    "manager": "可查詢全部單據與成本、毛利;可建立、修改待報價/待審核的單並送審。",
+    "admin": "可查詢全部單據與成本、毛利(用 get_order 查);可建立、修改待報價/待審核的單並送審。",
+    "manager": "可查詢全部單據與成本、毛利(用 get_order 查);可建立、修改待報價/待審核的單並送審。",
     "sales": "只能查詢自己的單據,看不到成本與毛利;可建立、修改自己待報價/待審核的單並送審。",
 }
 
 
 def get_current_user(tool_context: ToolContext) -> dict:
-    """查詢目前使用者的姓名與角色(業務/經理/主管)以及可查看的範圍。被問到「我是誰」「我的身分」「我能看什麼」時使用。"""
+    """查詢目前使用者(正在和你對話的人,不是你自己)的姓名與角色(業務/經理/主管)以及可查看的範圍。
+    被問到「我是誰」「我的身分」「我能看什麼」時使用。回答時稱呼使用者為「您」。"""
     def fn(db, user):
         return {"name": user.name, "username": user.username, "role": ROLE_NAMES.get(user.role, user.role),
                 "scope": ROLE_SCOPE.get(user.role, "")}
@@ -194,7 +215,8 @@ def order_stats(tool_context: ToolContext, group_by: str = "customer", status: s
 
 
 def get_order(order_id: int, tool_context: ToolContext) -> dict:
-    """查詢既有單據(含明細與狀態)。order_id 是單據 ID(不是單號)。"""
+    """查詢既有單據(含明細與狀態)。order_id 是單據 ID(不是單號)。
+    經理、主管的結果另含 total_cost、margin_pct 與每項的 unit_cost、margin_pct;業務沒有這些欄位。"""
     return _run("get_order", tool_context, {"order_id": order_id}, lambda db, user: _card(orders.get_order(order_id, db, user)))
 
 

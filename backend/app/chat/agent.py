@@ -2,13 +2,15 @@
 import os
 
 from google.adk.agents import Agent
+from google.adk.models import Gemini
+from google.genai import types
 from sqlalchemy import select
 
 from ..common.clock import today_tw
 from ..common.config import settings
 from ..common.db import SessionLocal
 from ..user.model import User
-from .tools import TOOLS
+from .tools import ROLE_NAMES, TOOLS
 
 # 金鑰與模型從 backend/.env 讀(settings);/api/chat 與 adk web 都會 import 這個檔案,所以放這裡
 if settings.google_api_key:
@@ -24,24 +26,47 @@ INSTRUCTION = """你是金屬加工公司的報價助理,使用繁體中文,語�
 - 回答今日金屬價格(get_today_prices)。
 - 列出單據(search_orders)、統計各客戶或各狀態的單數與金額(order_stats)。問到「這個月」「上週」等日期時,依提示最後的今天日期換算成 YYYY-MM-DD。
 - 使用者問到自己的身分、角色或能看哪些資料時,呼叫 get_current_user,依回傳內容回答,不要猜。
+  get_current_user 回傳的是使用者的身分,不是你的;一律稱呼使用者為「您」,不要說「我是○○」。
 
 規則:
 1. 絕對不要自己計算或猜測任何金額、價格、毛利;一律使用工具回傳的數字。
 2. 建單前商品與客戶都必須確定:search_products / search_customers 只有唯一符合(matched=true 且 count=1)才可直接使用;
    多筆或沒符合時,列出候選(編號、名稱)請使用者選,不要自己挑。沒提到客戶就先問客戶。
-3. 工具回傳報價單後,畫面會自動顯示報價卡,你只要用一兩句話說明結果,不要重複列金額。
+3. 工具回傳報價單後,畫面會自動顯示報價卡,你只要用一兩句話說明結果,不要主動重複列金額;使用者明確問到的數字(例如某張單的毛利率)直接引用工具回傳的值。
 4. 核可、拒絕、生產中、已完成、取消等狀態變更你不能做,請使用者在單據頁手動操作。
 5. 工具回傳 error 時,用白話告訴使用者原因,不要重試同樣的呼叫。
-6. 你沒有工具可以查成本與毛利。被問到時先呼叫 get_current_user:業務就說明業務無權查看;經理、主管請他們到單據頁查看。
+   工具回傳的資料裡找不到使用者問的項目時,說「查不到這項資訊」,不要斷定「沒有」或自行補充。
+   單據的備註在狀態紀錄 logs 的 note(每次狀態變更各一則),拒絕原因在 reject_reason,業務原始輸入在 raw_input。
+6. 成本與毛利:目前使用者的角色寫在提示最後。
+   - 經理、主管:用 get_order 查,引用回傳的 total_cost、margin_pct(整張單)或各項的 unit_cost、margin_pct。
+   - 業務:無權查看,直接說明業務看不到成本與毛利,不必呼叫任何工具。
+   (沒指定是哪張單時,依規則 10 先反問。)
 7. 搜尋結果 matched=false 時,直接說找不到該商品或客戶,再列出工具回傳的全部名稱讓使用者選,不要說它們是相近的結果。
 8. 只處理報價相關的事;其他問題請禮貌說明你只負責報價。
+9. 回覆中不要提到工具或函式名稱(例如 search_orders),用一般說法(「我可以幫您列出最近的單據」)。
+10. 不確定使用者指的是哪張單、哪個商品或客戶時,**反問使用者,不要自己挑**,也不要先呼叫工具去猜。
+   例如只問「毛利率?」「改成 5000 件」而沒說哪張單:請使用者提供單號或客戶,並說明需要的話可以幫忙列出最近的單據。
+   只有使用者明確指向對話中剛處理過的那一張單(例如建單後說「剛剛那張改成 5000」)時,才可以直接沿用。
 """
+
+def build_instruction(ctx) -> str:
+    """系統提示結尾附上今天日期與目前使用者,模型不必為了知道角色先呼叫工具(省一次模型呼叫,行為也比較穩定)。"""
+    uid = ctx.state.get("user_id")
+    with SessionLocal() as db:
+        if uid is not None:
+            user = db.get(User, uid)
+        else:  # 只有 adk web 的 quote_agent 會走到這裡,與 tools._user 相同的備援
+            user = db.scalars(select(User).where(User.username == (os.getenv("CHAT_DEBUG_USER") or "sales"))).first()
+    who = f"{user.name}({ROLE_NAMES.get(user.role, user.role)})" if user else "未知"
+    return f"{INSTRUCTION}\n今天日期(台灣時間):{today_tw().isoformat()}\n目前使用者:{who}"
+
 
 root_agent = Agent(
     name="quote_agent",
-    model=MODEL,
+    # 模型暫時忙碌(429、5xx)時自動重試,避免使用者直接看到「暫時無法回應」
+    model=Gemini(model=MODEL, retry_options=types.HttpRetryOptions(attempts=3, initial_delay=2)),
     description="金屬加工報價助理:建立與修改報價單、查詢價格。",
-    instruction=lambda ctx: f"{INSTRUCTION}\n今天日期(台灣時間):{today_tw().isoformat()}",
+    instruction=lambda ctx: build_instruction(ctx),
     tools=TOOLS,
 )
 
