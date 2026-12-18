@@ -9,7 +9,9 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from decimal import Decimal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from urllib.parse import quote
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -22,9 +24,10 @@ from ..price.service import latest_prices
 from ..product.model import Product
 from ..setting.service import get_settings
 from ..user.model import User
+from .export import orders_xlsx
 from .model import Order, OrderItem, OrderStatusLog
 from .notify import bg_send, manager_emails
-from .schema import EditPreviewIn, ItemPatch, OrderIn, PreviewIn, RejectIn, StatusIn, order_out
+from .schema import EditPreviewIn, ExportIn, ItemPatch, OrderIn, PreviewIn, RejectIn, StatusIn, order_out
 from .service import build_item, edit_item, summarize
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
@@ -156,6 +159,20 @@ def list_orders(
     total = db.scalar(select(func.count()).select_from(Order).where(*conds)) or 0
     rows = db.scalars(select(Order).where(*conds).order_by(Order.id.desc()).offset((page - 1) * page_size).limit(page_size))
     return {"items": [order_out(o, user, detail=False) for o in rows], "total": total, "page": page, "page_size": page_size}
+
+
+@router.post("/export")
+def export_orders(body: ExportIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """勾選的單據匯出 Excel(單據、明細兩個工作表)。業務只會匯出自己的單,且沒有成本與毛利欄位。"""
+    conds = [Order.id.in_(body.ids)]
+    if user.role == "sales":
+        conds.append(Order.sales_id == user.id)
+    orders = list(db.scalars(select(Order).where(*conds).order_by(Order.id.desc())))
+    if not orders:
+        raise HTTPException(404, "沒有可匯出的單據")
+    name = f"報價與訂單_{today_tw():%Y%m%d}.xlsx"
+    return Response(orders_xlsx(orders, user), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
 @router.get("/{oid}")

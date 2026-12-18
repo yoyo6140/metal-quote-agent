@@ -18,7 +18,10 @@ from sqlalchemy import select
 from ..common.db import SessionLocal
 from ..customer.model import Customer
 from ..customer.router import customer_out
+from ..common.deps import can_see_cost
 from ..order import router as orders
+from ..order.model import Order
+from ..order.pricing import margin_of
 from ..order.schema import ItemPatch, OrderIn
 from ..price.router import today as prices_today
 from ..product.router import search_products as product_search
@@ -110,7 +113,8 @@ ROLE_SCOPE = {
 
 def get_current_user(tool_context: ToolContext) -> dict:
     """查詢目前使用者(正在和你對話的人,不是你自己)的姓名與角色(業務/經理/主管)以及可查看的範圍。
-    被問到「我是誰」「我的身分」「我能看什麼」時使用。回答時稱呼使用者為「您」。"""
+    只在使用者直接問「我是誰」「我的身分」「我的權限」時使用;使用者角色已寫在系統提示最後,
+    其他情況(例如判斷能不能看成本)直接依提示的角色處理,不要呼叫這個工具。回答時稱呼使用者為「您」。"""
     def fn(db, user):
         return {"name": user.name, "username": user.username, "role": ROLE_NAMES.get(user.role, user.role),
                 "scope": ROLE_SCOPE.get(user.role, "")}
@@ -214,6 +218,53 @@ def order_stats(tool_context: ToolContext, group_by: str = "customer", status: s
     return _run("order_stats", tool_context, {"group_by": group_by, "status": status, "date_from": date_from, "date_to": date_to}, fn)
 
 
+CLOSED = ("已取消", "已拒絕")  # 沒成交的單,成本彙總預設不算
+
+
+def order_cost_summary(tool_context: ToolContext, status: str | None = None, date_from: str | None = None,
+                       date_to: str | None = None, include_closed: bool = False) -> dict:
+    """成本彙總(只有經理、主管可用):符合條件的單據合計金額、總成本、整體毛利率,
+    依商品分組的數量/金額/成本/毛利率,以及原物料用量(各金屬公克數 = 每件用量 × 數量)。
+    日期格式 YYYY-MM-DD(以建立日期計);預設不含已取消、已拒絕,include_closed=true 才納入。
+    「多張單的總成本、總毛利率、各商品成本、共用多少原物料」都用這個工具,所有數字已算好,直接引用。"""
+    def fn(db, user):
+        if not can_see_cost(user):
+            return {"error": "業務無權查看成本、毛利與原物料用量"}
+        rows = _all_orders(db, user, None, status, date_from, date_to)
+        skipped = [r for r in rows if r["status"] in CLOSED and not include_closed]
+        ids = [r["id"] for r in rows if r not in skipped]
+        amount = cost = Decimal(0)
+        products: dict[str, dict] = {}
+        materials: dict[str, dict] = {}
+        for o in db.scalars(select(Order).where(Order.id.in_(ids))) if ids else []:
+            for it in o.items:
+                line_cost = it.total_cost * it.qty
+                amount += it.line_total
+                cost += line_cost
+                p = products.setdefault(it.product.name, {"name": it.product.name, "qty": 0, "amount": Decimal(0), "cost": Decimal(0)})
+                p["qty"] += it.qty
+                p["amount"] += it.line_total
+                p["cost"] += line_cost
+                for m in it.price_snapshot.get("materials", []):
+                    u = materials.setdefault(m["code"], {"name": m["name"], "grams": Decimal(0)})
+                    u["grams"] += Decimal(m["grams"]) * it.qty
+        return {
+            "order_count": len(ids),
+            "excluded_closed": len(skipped),
+            "total_amount": float(amount),
+            "total_cost": float(cost.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+            "margin_pct": _pct(margin_of(amount, cost)) if amount else "-",
+            "by_product": [{"name": p["name"], "qty": p["qty"], "amount": float(p["amount"]),
+                            "cost": float(p["cost"].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+                            "margin_pct": _pct(margin_of(p["amount"], p["cost"])) if p["amount"] else "-"}
+                           for p in sorted(products.values(), key=lambda p: -p["cost"])],
+            "materials": [{"name": u["name"], "grams": float(u["grams"]), "kg": float((u["grams"] / 1000).quantize(Decimal("0.001")))}
+                          for u in materials.values()],
+        }
+    return _run("order_cost_summary", tool_context, {"status": status, "date_from": date_from, "date_to": date_to,
+                                                     "include_closed": include_closed}, fn)
+
+
 def get_order(order_id: int, tool_context: ToolContext) -> dict:
     """查詢既有單據(含明細與狀態)。order_id 是單據 ID(不是單號)。
     經理、主管的結果另含 total_cost、margin_pct 與每項的 unit_cost、margin_pct;業務沒有這些欄位。"""
@@ -239,4 +290,4 @@ def submit_order(order_id: int, tool_context: ToolContext) -> dict:
     return _run("submit_order", tool_context, {"order_id": order_id}, fn)
 
 
-TOOLS = [get_current_user, search_products, search_customers, get_today_prices, create_order, get_order, search_orders, order_stats, update_order_item, submit_order]
+TOOLS = [get_current_user, search_products, search_customers, get_today_prices, create_order, get_order, search_orders, order_stats, order_cost_summary, update_order_item, submit_order]

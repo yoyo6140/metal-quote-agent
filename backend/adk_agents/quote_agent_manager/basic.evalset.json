@@ -123,6 +123,30 @@
           }
         }
       ]
+    },
+    {
+      "eval_id": "cost_summary",
+      "conversation": [
+        {
+          "invocation_id": "cost_summary",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "目前所有訂單的總成本和整體毛利率是多少?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "order_cost_summary",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ]
     }
   ]
 }

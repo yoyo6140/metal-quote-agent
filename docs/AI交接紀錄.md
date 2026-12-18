@@ -43,12 +43,13 @@
 - **配料公克數一律整數、商品不計損耗**(使用者拍板):已移除 `products.loss_rate`,`product_materials.grams` 為整數;材料成本 = Σ(公克 × 單價)。展示商品的配方因此改成整數(例如鍍金連接器端子 = 銅 8 g + 金 1 g,金子貴所以訂單數量很小),gold 標準答案已重建。舊資料庫要手動 `ALTER TABLE products DROP COLUMN loss_rate; ALTER TABLE product_materials ALTER COLUMN grams TYPE integer USING round(grams)::integer`(本機已做並重新 seed)。舊訂單的快照仍有小數公克與 `loss_rate`,不影響顯示。
 - **金屬價格更新**:金/銀/銅走 gold-api.com,排程每日 9:00、12:00、17:00 重抓並覆蓋當日價格(`main.py` `scheduled_refresh`),啟動時若今天沒價格也會抓一次;鐵/鎢為模擬價每天一次。API 失敗時,今天已抓到的好價格會保留,不被前一日價格蓋掉。`material_prices` 新增 `updated_at`(價格頁顯示更新時間);舊資料庫需 `ALTER TABLE material_prices ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now()`(本機已做)。
 - **手動調價也會通知**:admin 手動改價(價格有變才算)寫入 `price_logs`(金屬、舊價、新價、操作者),所有其他人都收到通知(自己調的不算未讀),出現在小鈴鐺與總覽通知一覽(一覽用 `kind` 區分 `order` / `price`,兩種合併依時間排序);已讀存 `price_log_reads`,API 為 `POST /api/overview/notifications/price/{id}/read`。新資料表由 `create_all` 自動建立,不需手動 ALTER。
+- **勾選匯出 Excel**:「報價與訂單」列表每列有 checkbox(表頭可全選本頁),勾選跨頁保留,按「下載 Excel」呼叫 `POST /api/orders/export {ids}`(`order/export.py`,openpyxl),兩個工作表「單據」「明細」。業務只會匯出自己的單(其他 id 直接濾掉),欄位依 `can_see_cost` 決定,業務沒有成本毛利。前端用 `api.ts` 的 `download()`(fetch blob,檔名取 Content-Disposition 的 filename*)。新依賴 `openpyxl`。
 - 「金屬價格」頁標題右側有「前往設定」(僅 admin),連到系統管理的價格分頁。
 - 介面:確認/刪除/取消/核可/送審/切換狀態/覆蓋價格一律彈窗確認(`components/confirm.tsx` 的 `useConfirm`);新增、編輯使用者與商品用彈窗;訂單列表每頁 12 筆,有搜尋、日期區間、狀態篩選;價格走勢圖已移除(後端 history API 保留);登入頁可顯示密碼;按鈕統一手指游標。
 
 ## AI 聊天(ADK)
 - **選 ADK 的原因(使用者拍板)**:面試被問如何除錯時,可在本機開 `adk web` 讓對方看每一步的模型呼叫、工具呼叫與參數(Trace)。**模型用 Gemini**(不是規格書原寫的 Claude),預設 `gemini-3.5-flash-lite`,用環境變數 `CHAT_MODEL` 切換;金鑰 `GOOGLE_API_KEY`(放 `backend/.env`,`common/config.py` 讀入後設進環境變數,沒設則 `/api/chat` 回 503)。免費額度:Flash Lite 每天 500 次請求(一則訊息會呼叫模型 2~4 次)。
-- 程式:`app/chat/agent.py`(`root_agent`、系統提示、`debug_agent`)、`tools.py`(10 個工具)、`router.py`(`POST /api/chat`,無狀態:前端帶整段文字對話,後端每次建新的 InMemory session 並重放歷史)。系統提示是函式,結尾附今天日期(台灣時間),讓「這個月」能換算。
+- 程式:`app/chat/agent.py`(`root_agent`、系統提示、`debug_agent`)、`tools.py`(11 個工具)、`router.py`(`POST /api/chat`,無狀態:前端帶整段文字對話,後端每次建新的 InMemory session 並重放歷史)。系統提示是函式,結尾附今天日期(台灣時間),讓「這個月」能換算。
 - **工具直接呼叫既有 router 函式**並傳入登入者,權限與金額計算完全沿用,AI 沒有捷徑。登入者放在 session state 的 `user_id`,模型不能指定。工具:
   - `get_current_user`(姓名、角色、可查範圍)、`search_products`、`search_customers`(找不到時回傳全部名稱讓使用者選)、`get_today_prices`
   - `create_order`(source=ai,raw_input=原話)、`get_order`、`update_order_item`、`submit_order`(待報價→待審核)
@@ -67,6 +68,7 @@
 - **前端實測(2026-12-18,業務)**:報價卡、候選按鈕(ContextVar 能傳進工具,已確認)、剩餘次數顯示、點卡片進單據、取消報價都正常。429 超過上限的畫面未實測。測試單 O20261218-0027 已取消。
 - **尚未實測**:`search_orders`;`order_stats` 只驗過呼叫參數,統計數字未人工核對;admin 身分。
 - **每日次數上限**:`/api/chat` 每則訊息算一次,存在 `chat_usage`(user_id, day, count;新表由 create_all 建立),超過 `CHAT_DAILY_LIMIT`(預設 50,0 = 不限;使用者由 30 改為 50)回 429;回應帶 `remaining`,聊天視窗標題顯示今日剩餘次數。原因:展示帳號密碼公開,部署後別人可能把 Gemini 免費額度用光。
+- **order_cost_summary**(限經理、主管):多張單的合計金額、總成本、整體毛利率、依商品分組、原物料用量(price_snapshot 每件公克 × 數量),預設排除已取消/已拒絕。原因:AI 曾逐張 get_order 再自己加總成本與毛利率(違反「不自己算」),問原物料用量則查不到。提示要求加總一律用 order_stats / order_cost_summary。
 - **評估集(黃金試題)**:`adk_agents/quote_agent_sales/basic.evalset.json`(9 題)、`quote_agent_manager/basic.evalset.json`(3 題),只比對工具軌跡(EXACT,含參數),`test_config.json` 門檻 1.0;全部不寫入資料庫。需要 `pip install -r requirements-eval.txt`(`google-adk[eval]`,CI 不裝)。2026-12-18 跑過:sales 9/9、manager 3/3 通過(全部約 2 分鐘、30 多次模型呼叫)。題目只放「模型一定會這樣做」的軌跡:原本「我是經理,查 ID 2」預期先呼叫 get_current_user,但模型有時直接 get_order,權限一樣被後端擋下,屬於題目太嚴而非 bug,已改成「查 ID 2」只預期 get_order。
 - 小問題:模型偶爾把自己講成使用者(「我是林業務…」),可在系統提示要求稱呼使用者為「您」。
 
