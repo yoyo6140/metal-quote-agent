@@ -31,6 +31,7 @@
 - **AI 助理範圍(使用者拍板,第二階段尚未實作)**:所有角色都能使用對話視窗,回答與可查資料依登入者角色過濾(sales 只看自己的單、看不到成本與毛利;manager、admin 可查全部單據)。AI 可以**建立報價單、修改報價單**(僅限待報價、待審核,即現有 `EDITABLE`);**核可之後的一切(含狀態切換)交由人工手動**;也要能回答報價相關資訊(商品、價格、試算等)。工具一律走既有的權限與計算邏輯(`order/pricing.py`),不得另開捷徑。**AI 可以送審**(待報價→待審核);**不做串流**(等完整回應再顯示)。後端資料夾改採「功能分類」,共用程式放 `common`。
 - **後端資料夾採「功能分類」**(使用者拍板):`app/<功能>/` 各自有 `model.py`、`schema.py`、`router.py`(必要時 `service.py`),共用放 `app/common/`。功能有 `auth`、`user`、`customer`、`product`、`price`、`setting`、`order`、`overview`,之後的 AI 對話放 `chat/`。管理端端點(網址 `/api/admin/...`)跟著功能走,在各自 router 的 `admin_router`。啟動 `python -m uvicorn app.main:app` 不變。新增資料表要在 `seed.py` 確保被 import,`create_all` 才會建。
 - **已下單之後只有 manager、admin 能推進流程**(`PATCH /api/orders/{id}/status` 用 `manager_up`;sales 拿到的 `next_statuses` 為空,畫面改顯示說明)。推進/送審/核可/拒絕的按鈕在單據詳情頁靠右。
+- **新增/編輯報價單即時試算(使用者拍板:不含損耗率)**:`POST /api/orders/preview`(新增表單)與 `POST /api/orders/{id}/preview`(單據編輯,帶尚未儲存的數量/單價)不寫入,回傳每列售價、折扣、小計與整張單合計;**經理/主管**另有成本、毛利率與原物料用量(各金屬公克數,不含損耗),業務看不到。計算邏輯在 `order/service.py`(`build_item`、`edit_item`、`summarize`),建單、改單、試算共用,前端不自己算金額。前端:`OrderNew.tsx`、`OrderDetail.tsx`(輸入停頓後試算)。尚未實機驗證。
 - 介面:確認/刪除/取消/核可/送審/切換狀態/覆蓋價格一律彈窗確認(`components/confirm.tsx` 的 `useConfirm`);新增、編輯使用者與商品用彈窗;訂單列表每頁 12 筆,有搜尋、日期區間、狀態篩選;價格走勢圖已移除(後端 history API 保留);登入頁可顯示密碼;按鈕統一手指游標。
 
 ## 待決與未做
