@@ -17,8 +17,8 @@ from .model import NotificationRead
 
 router = APIRouter(prefix="/api/overview", tags=["overview"])
 
-CARD_STATUSES = ["待審核", "已下單", "生產中", "已出貨"]
-ORDERED = ["已下單", "生產中", "已出貨"]  # 已成立的訂單(核可之後)
+CARD_STATUSES = ["待審核", "已下單", "生產中", "已完成"]
+ORDERED = ["已下單", "生產中", "已完成"]  # 已成立的訂單(核可之後)
 
 
 def scope(user: User) -> list:

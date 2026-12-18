@@ -1,9 +1,9 @@
 """報價與訂單合一。
 
-狀態流程:待報價 → 待審核 → 已下單 → 生產中 → 已出貨
+狀態流程:待報價 → 待審核 → 已下單 → 生產中 → 已完成
 - 待報價、待審核:業務與經理都可修改單價與數量;核可(已下單)後鎖定。
 - 待審核 → 已下單(核可)或已拒絕(終點)。
-- 已下單、生產中可取消;已出貨後不可取消。
+- 已下單、生產中可取消;已完成後不可取消。
 """
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -34,7 +34,7 @@ EDITABLE = ("待報價", "待審核")
 # 核可之後由 PATCH /status 手動切換
 TRANSITIONS = {
     "已下單": ["生產中", "已取消"],
-    "生產中": ["已出貨", "已取消"],
+    "生產中": ["已完成", "已取消"],
 }
 
 
@@ -196,7 +196,7 @@ def preview_edit(oid: int, body: EditPreviewIn, db: Session = Depends(get_db), u
         e = edits.get(it.id)
         r = edit_item(it, e.qty if e else None, e.unit_price if e else None, st)
         rows.append({**r, "key": it.id, "product_name": it.product.name, "total_cost": it.total_cost,
-                     "materials": [{"code": m["code"], "name": m["name"], "grams": m["grams"]} for m in it.price_snapshot["materials"]]})
+                     "materials": [{"code": m["code"], "name": m["name"], "grams": m["grams"]} for m in it.price_snapshot["materials"] if "grams" in m]})  # 舊單據的快照沒有公克數,略過
     return summarize(rows, can_see_cost(user))
 
 
@@ -244,7 +244,7 @@ def reject(oid: int, body: RejectIn, bg: BackgroundTasks, db: Session = Depends(
 
 @router.patch("/{oid}/status")
 def change_status(oid: int, body: StatusIn, bg: BackgroundTasks, db: Session = Depends(get_db), user: User = Depends(manager_up)):
-    """核可後的狀態手動切換(已下單 → 生產中 → 已出貨,已出貨前可取消);僅 manager、admin。"""
+    """核可後的狀態手動切換(已下單 → 生產中 → 已完成,已完成前可取消);僅 manager、admin。"""
     o = load_order(db, oid, user)
     if body.status not in next_statuses(o):
         raise HTTPException(409, f"不能從「{o.status}」切換到「{body.status}」")

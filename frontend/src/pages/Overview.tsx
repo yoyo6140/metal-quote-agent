@@ -5,7 +5,7 @@ import { markRead, NOTIF_EVENT } from '@/components/NotificationBell'
 import { Badge, btnGhost, Card, Err, Table, useLoad } from '../ui'
 
 const PAGE_SIZE = 10
-const CARDS = ['待審核', '已下單', '生產中', '已出貨']
+const CARDS = ['待審核', '已下單', '生產中', '已完成']
 
 const fmtTime = (s: string | null) => (s ? new Date(s).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }).slice(0, 16) : '')
 
