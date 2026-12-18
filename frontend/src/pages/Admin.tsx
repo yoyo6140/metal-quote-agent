@@ -38,7 +38,7 @@ function PriceRow({ p, onSaved, onError }: { p: any; onSaved: () => void; onErro
   return (
     <tr>
       <td className="px-2 py-2">{p.name}</td>
-      <td className="px-2">{p.price_twd_per_g.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
+      <td className="px-2">{p.price_twd_per_g.toLocaleString(undefined, { maximumFractionDigits: 6 })}</td>
       <td className="px-2">{srcName[p.source]}{p.is_stale && '(未更新)'}</td>
       <td className="px-2 whitespace-nowrap">{p.price_date}</td>
       <td className="px-2"><Input className="w-32" type="number" step="any" min="0" placeholder="新價格" value={val} onChange={e => setVal(e.target.value)} /></td>

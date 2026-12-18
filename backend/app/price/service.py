@@ -1,4 +1,4 @@
-"""每日抓價:金/銀/銅走免費 API,鐵/鎢模擬;失敗沿用前一日並標記。"""
+"""抓價:金/銀/銅走免費 API(每日 9、12、17 點更新當日價格),鐵/鎢模擬(每日一次);失敗沿用前一日並標記。"""
 import logging
 import random
 from datetime import date
@@ -56,10 +56,12 @@ def _change(new: Decimal, prev: MaterialPrice | None) -> Decimal | None:
     return ((new - prev.price_twd_per_g) / prev.price_twd_per_g).quantize(D("0.000001"))
 
 
-def refresh_prices(db: Session, on: date, force: bool = False) -> list[str]:
-    """更新 on 當日價格。手動價格優先,不被覆蓋。回傳訊息列表。"""
+def refresh_prices(db: Session, on: date, force: bool = False, only_api: bool = False) -> list[str]:
+    """更新 on 當日價格。手動價格優先,不被覆蓋。only_api 只更新 API 來源的金屬。回傳訊息列表。"""
     msgs = []
     for m in db.scalars(select(Material).order_by(Material.id)):
+        if only_api and m.source_type != "api":
+            continue
         row = db.scalars(select(MaterialPrice).where(MaterialPrice.material_id == m.id, MaterialPrice.price_date == on)).first()
         if row and row.source == "manual":
             msgs.append(f"{m.code}: 手動價格,略過")
@@ -84,6 +86,9 @@ def refresh_prices(db: Session, on: date, force: bool = False) -> list[str]:
             price = (base * (1 + D(str(round(random.uniform(-0.015, 0.015), 6))))).quantize(D("0.000001"))
             unit = SIM_UNIT
         if price is None:  # API 失敗
+            if row and not row.is_stale:  # 今天已有抓到的價格就保留,不被前一日價格蓋掉
+                msgs.append(f"{m.code}: 保留稍早抓到的價格")
+                continue
             if prev is None:
                 msgs.append(f"{m.code}: 無歷史價格可沿用")
                 continue
