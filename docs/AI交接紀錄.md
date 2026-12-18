@@ -37,6 +37,7 @@
 - **客戶管理有分頁與名稱搜尋**:`GET /api/customers?q=&page=&page_size=`(預設每頁 12 筆、新的在前,回傳 `{items,total,page,page_size}`);下拉選單用 `GET /api/customers/options`(全部、不分頁)。
 - **客戶可刪除(軟刪除)**:`DELETE /api/customers/{id}` 限經理、主管;客戶沒有訂單,或訂單都已結束(已完成、已拒絕、已取消)才可刪;只標記 `customers.is_deleted`,歷史訂單的客戶名稱照舊。清單、下拉選單、新建單據都排除已刪除客戶。這是新欄位,舊資料庫要手動 `ALTER TABLE customers ADD COLUMN is_deleted boolean NOT NULL DEFAULT false`(本機資料庫已做)。
 - **漲跌提醒門檻固定 3%**(使用者要求移除設定欄位,`setting/service.py` 的 `ALERT_THRESHOLD`);「規則」頁只剩量大折扣級距。
+- **展示資料(空資料庫才建立)**:`seed.py` 讀 `seed_data.py`,完全空的資料庫會建立 6 帳號、8 客戶、10 商品、固定金屬價格(昨天與前天各一筆,銀漲幅 >3% 會有警示)與 22 張涵蓋所有狀態的訂單(金額走正式的 `order/service.py` 計算)。啟動時若今天沒有價格仍會抓一次。**gold test**:`backend/gold/seed_stats.py` 統計並與 `gold/seed_gold.json` 比對(`python -m gold.seed_stats`);改 `seed_data.py` 後要 `--write` 更新標準答案。已用全新資料庫驗證過(建立、重複執行、再建一次結果一致、故意改資料會失敗),使用者既有資料庫未動。
 - 介面:確認/刪除/取消/核可/送審/切換狀態/覆蓋價格一律彈窗確認(`components/confirm.tsx` 的 `useConfirm`);新增、編輯使用者與商品用彈窗;訂單列表每頁 12 筆,有搜尋、日期區間、狀態篩選;價格走勢圖已移除(後端 history API 保留);登入頁可顯示密碼;按鈕統一手指游標。
 
 ## 待決與未做

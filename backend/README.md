@@ -27,7 +27,7 @@ python -m uvicorn app.main:app --port 8000
 
 ## 第一次啟動會做什麼
 1. 自動建立資料表(沒有使用 migration 工具,表已存在就略過)。
-2. 寫入展示資料:5 種金屬、5 項模擬商品與別名、2 位客戶、3 個帳號。
+2. 寫入展示資料:5 種金屬、模擬商品與別名、客戶、帳號。資料庫**完全是空的**時,另外建立完整展示資料(內容在 `app/seed_data.py`):6 個帳號(1 主管、2 經理、3 業務)、8 位客戶、10 項商品、固定金屬價格,以及 22 張涵蓋所有狀態的訂單與狀態紀錄(含 AI 建立與業務調價的範例)。已經有資料的資料庫不會被動到。
 3. 資料庫沒有任何價格時,立刻抓一次今日金屬價格。
 4. 啟動排程:每天 09:00(台灣時間)更新價格。
 
@@ -61,3 +61,12 @@ python -m uvicorn app.main:app --port 8000
 
 ## 重置資料
 在專案根目錄執行 `docker compose down -v` 會刪除資料庫 volume,下次啟動會重新建表並寫入展示資料。
+
+## 展示資料的統計與 gold test
+`gold/seed_stats.py` 統計資料庫的使用者、客戶、商品、各狀態訂單張數與金額、原物料用量等,並與標準答案 `gold/seed_gold.json` 比對(只讀,不改資料)。數字只取決於 `seed_data.py` 的固定內容,與日期、即時金屬價格無關。
+```
+python -m gold.seed_stats            # 比對,不一致時列出差異並以代碼 1 結束
+python -m gold.seed_stats --show     # 只印出目前統計
+python -m gold.seed_stats --write    # 改了 seed_data.py 且確認是預期時,更新標準答案
+```
+要驗證「空資料庫建立」:建一個全新資料庫,把 `DATABASE_URL` 指向它,執行 `python -m app.seed` 後再跑上面的比對。
