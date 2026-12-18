@@ -3,14 +3,17 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Input } from '@/components/ui/input'
 import { Select, CheckField } from '@/components/form'
 import { useState } from 'react'
-import { api, roleName } from '../api'
+import { api, manageable, roleName } from '../api'
+import { useAuth } from '../auth'
 import { btnDanger, btnGhost, btnPrimary, Card, Err, Table, useLoad } from '../ui'
 
-const tabs = ['價格', '商品', '規則', '使用者'] as const
-type Tab = (typeof tabs)[number]
+const allTabs = ['價格', '商品', '規則', '使用者'] as const
+type Tab = (typeof allTabs)[number]
 
 export default function Admin() {
-  const [tab, setTab] = useState<Tab>('價格')
+  const { user } = useAuth()
+  const tabs = user?.role === 'admin' ? allTabs : (['使用者'] as const) // 經理只能管理業務帳號
+  const [tab, setTab] = useState<Tab>(tabs[0])
   return (
     <div className="space-y-4">
       <div className="flex gap-2">{tabs.map(t => <button key={t} className={t === tab ? btnPrimary : btnGhost} onClick={() => setTab(t)}>{t}</button>)}</div>
@@ -165,10 +168,12 @@ function SettingsTab() {
 }
 
 function UsersTab() {
+  const { user: me } = useAuth()
+  const roles = manageable[me!.role] ?? []
   const { data, error, reload } = useLoad(() => api<any[]>('/api/admin/users'))
   const [f, setF] = useState<any>(null)
   const [err, setErr] = useState('')
-  const open = (u?: any) => { setErr(''); setF(u ? { ...u, email: u.email ?? '', password: '' } : { name: '', username: '', email: '', role: 'sales', is_active: true, password: '' }) }
+  const open = (u?: any) => { setErr(''); setF(u ? { ...u, email: u.email ?? '', password: '' } : { name: '', username: '', email: '', role: roles[roles.length - 1], is_active: true, password: '' }) }
   const save = async () => {
     setErr('')
     const body = { name: f.name, username: f.username, email: f.email || null, role: f.role, is_active: f.is_active, password: f.password || null }
@@ -186,7 +191,7 @@ function UsersTab() {
       <div className="mb-2 flex"><h3 className="font-bold">使用者</h3><button className={btnPrimary + ' ml-auto'} onClick={() => open()}>新增使用者</button></div><Err msg={error || listErr} />
       <Table head={['姓名', '帳號', '信箱', '角色', '狀態', '']}>
         {data?.map(u => <tr key={u.id}><td className="px-2 py-2">{u.name}</td><td className="px-2">{u.username}</td><td className="px-2">{u.email}</td><td className="px-2">{roleName[u.role as keyof typeof roleName]}</td><td className="px-2">{u.is_active ? '啟用' : '停用'}</td>
-          <td className="px-2 whitespace-nowrap"><button className={btnGhost} onClick={() => open(u)}>編輯</button> <button className={btnDanger} onClick={() => del(u)}>刪除</button></td></tr>)}
+          <td className="px-2 whitespace-nowrap">{roles.includes(u.role) ? <><button className={btnGhost} onClick={() => open(u)}>編輯</button> <button className={btnDanger} onClick={() => del(u)}>刪除</button></> : <span className="text-xs text-muted-foreground">{u.id === me?.id ? '目前登入的帳號' : '無權限'}</span>}</td></tr>)}
       </Table>
       <Dialog open={!!f} onOpenChange={o => { if (!o) setF(null) }}>
         <DialogContent>
@@ -196,7 +201,7 @@ function UsersTab() {
               <Input placeholder="姓名" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
               <Input placeholder="帳號(登入用,英數字)" autoComplete="off" value={f.username} onChange={e => setF({ ...f, username: e.target.value })} />
               <Input type="email" placeholder="信箱(選填,收通知用)" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} />
-              <Select value={f.role} onChange={v => setF({ ...f, role: v })} options={[{ value: 'sales', label: '業務' }, { value: 'manager', label: '經理' }, { value: 'admin', label: '主管' }]} />
+              <Select value={f.role} onChange={v => setF({ ...f, role: v })} options={roles.map(r => ({ value: r, label: roleName[r] }))} />
               <Input type="password" autoComplete="new-password" placeholder={f.id ? '新密碼(不改請留空)' : '密碼(至少 6 碼)'} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} />
               <CheckField checked={f.is_active} onChange={v => setF({ ...f, is_active: v })}>啟用</CheckField>
               <Err msg={err} />

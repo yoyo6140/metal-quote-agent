@@ -97,7 +97,7 @@ class Order(Base):
     raw_input: Mapped[str | None] = mapped_column(Text, nullable=True)
     price_date: Mapped[date] = mapped_column(Date)
     total_amount: Mapped[Decimal] = mapped_column(Money, default=0)
-    # 待報價 / 待審核 / 已下單 / 生產中 / 已出貨 / 已交付 / 已拒絕 / 已取消
+    # 待報價 / 待審核 / 已下單 / 生產中 / 已出貨 / 已拒絕 / 已取消
     status: Mapped[str] = mapped_column(String(10), default="待報價")
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -137,3 +137,10 @@ class OrderStatusLog(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     email_sent: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class NotificationRead(Base):
+    """通知已讀紀錄:有一筆代表該使用者已讀該則(狀態變更)通知。"""
+    __tablename__ = "notification_reads"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    log_id: Mapped[int] = mapped_column(ForeignKey("order_status_logs.id"), primary_key=True)

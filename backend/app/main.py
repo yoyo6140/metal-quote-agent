@@ -10,7 +10,7 @@ from sqlalchemy import select
 from .config import settings
 from .db import SessionLocal
 from .models import MaterialPrice
-from .routers import admin, auth, customers, orders, overview, prices, products
+from .routers import admin, auth, customers, orders, overview, prices, products, users
 from .seed import seed
 from .services.clock import today_tw
 from .services.prices import refresh_prices
@@ -41,7 +41,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Metal Quote Agent", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
                    allow_methods=["*"], allow_headers=["*"])
-for r in (auth, products, customers, orders, overview, prices, admin):
+for r in (auth, products, customers, orders, overview, prices, admin, users):
     app.include_router(r.router)
 
 
