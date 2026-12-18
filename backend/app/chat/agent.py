@@ -5,11 +5,15 @@ from google.adk.agents import Agent
 from sqlalchemy import select
 
 from ..common.clock import today_tw
+from ..common.config import settings
 from ..common.db import SessionLocal
 from ..user.model import User
 from .tools import TOOLS
 
-MODEL = os.getenv("CHAT_MODEL", "gemini-3.5-flash-lite")
+# 金鑰與模型從 backend/.env 讀(settings);/api/chat 與 adk web 都會 import 這個檔案,所以放這裡
+if settings.google_api_key:
+    os.environ.setdefault("GOOGLE_API_KEY", settings.google_api_key)
+MODEL = os.getenv("CHAT_MODEL") or settings.chat_model or "gemini-3.5-flash-lite"
 
 INSTRUCTION = """你是金屬加工公司的報價助理,使用繁體中文,語氣簡短。使用者是公司業務、經理或主管。
 

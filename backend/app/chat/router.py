@@ -11,7 +11,6 @@ from google.adk.sessions import InMemorySessionService
 from google.genai import types
 from pydantic import BaseModel, Field
 
-from ..common.config import settings
 from ..common.deps import current_user
 from ..user.model import User
 from . import tools
@@ -21,8 +20,6 @@ log = logging.getLogger("chat")
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 APP_NAME = "metal_quote_agent"
-if settings.google_api_key:
-    os.environ.setdefault("GOOGLE_API_KEY", settings.google_api_key)
 
 sessions = InMemorySessionService()
 runner = Runner(app_name=APP_NAME, agent=root_agent, session_service=sessions)

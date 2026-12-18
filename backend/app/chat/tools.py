@@ -50,7 +50,7 @@ def _user(db, tc: ToolContext) -> User:
     if uid is not None:
         user = db.get(User, uid)
     else:  # 只有 adk web 本機除錯會走到這裡:用環境變數指定的展示帳號
-        user = db.scalars(select(User).where(User.username == os.getenv("CHAT_DEBUG_USER", "sales"))).first()
+        user = db.scalars(select(User).where(User.username == (os.getenv("CHAT_DEBUG_USER") or "sales"))).first()
     if not user or not user.is_active:
         raise HTTPException(403, "找不到有效的使用者")
     return user
