@@ -55,7 +55,7 @@ def threshold(db: Session) -> Decimal:
 
 def out(db: Session, o: Order, user: User) -> dict:
     d = order_out(o, user, threshold(db))
-    d["next_statuses"] = next_statuses(o)
+    d["next_statuses"] = next_statuses(o) if user.role != "sales" else []  # 已下單之後只有經理、主管能推進
     return d
 
 
@@ -219,8 +219,8 @@ def reject(oid: int, body: RejectIn, bg: BackgroundTasks, db: Session = Depends(
 
 
 @router.patch("/{oid}/status")
-def change_status(oid: int, body: StatusIn, bg: BackgroundTasks, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    """核可後的狀態手動切換(已下單 → 生產中 → 已出貨,已出貨前可取消)。"""
+def change_status(oid: int, body: StatusIn, bg: BackgroundTasks, db: Session = Depends(get_db), user: User = Depends(manager_up)):
+    """核可後的狀態手動切換(已下單 → 生產中 → 已出貨,已出貨前可取消);僅 manager、admin。"""
     o = load_order(db, oid, user)
     if body.status not in next_statuses(o):
         raise HTTPException(409, f"不能從「{o.status}」切換到「{body.status}」")

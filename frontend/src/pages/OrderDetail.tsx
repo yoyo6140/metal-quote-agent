@@ -91,13 +91,13 @@ export default function OrderDetail() {
       {o.status === '待報價' && (
         <Card className="space-y-2">
           <p className="text-sm text-muted-foreground">客戶確定要買時,按下「確認要買」送交經理審核。送審前可修改單價與數量。</p>
-          <div><button className={btnPrimary} onClick={submit}>確認要買,送審</button></div>
+          <div className="flex justify-end"><button className={btnPrimary} onClick={submit}>確認要買,送審</button></div>
         </Card>
       )}
 
       {o.status === '待審核' && canReview && (
         <Card className="space-y-2">
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2">
             <button className={btnPrimary} onClick={approve}>核可(下單)</button>
             <button className={btnDanger} onClick={reject}>拒絕</button>
           </div>
@@ -108,10 +108,12 @@ export default function OrderDetail() {
       {o.next_statuses.length > 0 && (
         <Card className="space-y-2"><h3 className="font-bold">切換狀態</h3>
           <Input placeholder="備註(選填)" value={note} onChange={e => setNote(e.target.value)} />
-          <div className="flex gap-2">{o.next_statuses.map((s: string) => <button key={s} className={s === '已取消' ? btnDanger : btnPrimary} onClick={() => change(s)}>{s === '已取消' ? '取消訂單' : `切換為「${s}」`}</button>)}</div>
+          <div className="flex justify-end gap-2">{o.next_statuses.map((s: string) => <button key={s} className={s === '已取消' ? btnDanger : btnPrimary} onClick={() => change(s)}>{s === '已取消' ? '取消訂單' : `切換為「${s}」`}</button>)}</div>
           <p className="text-xs text-muted-foreground">每次切換會寄 Email 通知業務與所有經理{o.notify_customer ? ',並通知客戶' : ''}。已出貨後不可取消。</p>
         </Card>
       )}
+
+      {!canReview && ['已下單', '生產中', '已出貨'].includes(o.status) && <Card className="text-sm text-muted-foreground">已下單後的流程由經理或主管推進。</Card>}
 
       <Card><h3 className="mb-2 font-bold">狀態紀錄</h3>
         <Table head={['時間', '變更', '備註', 'Email']}>
