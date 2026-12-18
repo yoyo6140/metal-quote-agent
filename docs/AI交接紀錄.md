@@ -49,10 +49,17 @@
 
 ## AI 聊天(ADK)
 - **選 ADK 的原因(使用者拍板)**:面試被問如何除錯時,可在本機開 `adk web` 讓對方看每一步的模型呼叫、工具呼叫與參數(Trace)。**模型用 Gemini**(不是規格書原寫的 Claude),預設 `gemini-3.5-flash-lite`,用環境變數 `CHAT_MODEL` 切換;金鑰 `GOOGLE_API_KEY`(放 `backend/.env`,`common/config.py` 讀入後設進環境變數,沒設則 `/api/chat` 回 503)。免費額度:Flash Lite 每天 500 次請求(一則訊息會呼叫模型 2~4 次)。
-- 程式:`app/chat/agent.py`(`root_agent`、系統提示、`debug_agent`)、`tools.py`(11 個工具)、`router.py`(`POST /api/chat`,無狀態:前端帶整段文字對話,後端每次建新的 InMemory session 並重放歷史)。系統提示是函式,結尾附今天日期(台灣時間),讓「這個月」能換算。
+- 程式:`app/chat/agent.py`(`root_agent`、系統提示、`debug_agent`)、`tools.py`(11 個工具,全部唯讀或只產生待確認卡片)、`router.py`(`POST /api/chat`,無狀態:前端帶整段文字對話,後端每次建新的 InMemory session 並重放歷史)。系統提示是函式,結尾附今天日期(台灣時間),讓「這個月」能換算。
 - **工具直接呼叫既有 router 函式**並傳入登入者,權限與金額計算完全沿用,AI 沒有捷徑。登入者放在 session state 的 `user_id`,模型不能指定。工具:
   - `get_current_user`(姓名、角色、可查範圍)、`search_products`、`search_customers`(找不到時回傳全部名稱讓使用者選)、`get_today_prices`
-  - `create_order`(source=ai,raw_input=原話)、`get_order`、`update_order_item`、`submit_order`(待報價→待審核)
+  - `get_order`;**寫入一律經使用者按按鈕(human-in-the-loop,使用者拍板)**:AI 沒有任何直接寫入的工具,只有
+    `preview_quote`(試算新報價單)、`preview_item_change`(試算改數量/單價)、`request_submit`(送審),都不寫資料庫,
+    只把「待確認動作」放進 ContextVar `tools.actions`,`/api/chat` 回傳 `actions`,前端 `ChatPanel` 的 `ActionCard` 顯示卡片與
+    「確認建立/確認修改/確認送審」按鈕,按下才由前端直接呼叫既有 API(`POST /api/orders` source=ai、`PATCH .../items/...`、`POST .../submit`),
+    完成後在對話補一則「已建立 Oxxx(使用者按下…)」讓 AI 後續知道。原因:AI 曾在使用者說「隨便選」時自己挑客戶、商品並反推數量直接建單。
+    沒用 before_tool_callback + 確認旗標,因為 /api/chat 無狀態,旗標無法跨請求保存;直接拿掉寫入工具最單純。adk web 沒有按鈕,只能看到預覽。
+    提示規則 2:客戶、商品、數量要使用者明確提供、一項一項問,「隨便選」也不挑,只給總額不反推數量。
+    **數量用程式擋**:`preview_quote`、`preview_item_change` 會檢查數量是否出現在使用者說過的話裡(`_user_numbers` 讀 session.events,支援 1,000、2萬、3千),不是就回 error。原因:即使有提示規則,AI 仍從「1000 萬的單」反推出 20 萬件(adk web 實測)。中文數字(五百)不認得,會請使用者改用數字。
   - `search_orders`(列單,最多 20 筆)、`order_stats`(依客戶或狀態統計單數與金額):都透過 `orders.list_orders` 取單,業務自動只看自己的;加總在工具內用 Decimal 算好
   - 核可、拒絕與之後的狀態切換 AI 不做。模型拿到的是精簡單據(`_card`):經理、主管另含 `total_cost`、`margin_pct` 與各項 `unit_cost`、`margin_pct`(欄位有無由 `order_out` 依角色決定,`_card` 只是有就保留);百分比由 `_pct` 先格式化成「18.0%」,模型不必換算。業務問成本毛利時說明無權。系統提示要求稱呼使用者「您」(模型曾把 get_current_user 的結果當成自我介紹,說「我是系統主管」)。
 - **系統提示結尾附今天日期與目前使用者**(`build_instruction`,依 state 的 user_id 查 DB),模型不必為了知道角色先呼叫 get_current_user(原本會多呼叫一次,評估集時好時壞)。業務問成本毛利直接拒答、不呼叫工具。

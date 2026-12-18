@@ -6,13 +6,14 @@
 """
 import logging
 import os
+import re
 from contextvars import ContextVar
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from fastapi import BackgroundTasks, HTTPException
+from fastapi import HTTPException
 from google.adk.tools import ToolContext
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 
 from ..common.db import SessionLocal
@@ -22,7 +23,7 @@ from ..common.deps import can_see_cost
 from ..order import router as orders
 from ..order.model import Order
 from ..order.pricing import margin_of
-from ..order.schema import ItemPatch, OrderIn
+from ..order.schema import EditPreviewIn, EditPreviewItem, PreviewIn
 from ..price.router import today as prices_today
 from ..product.router import search_products as product_search
 from ..user.model import User
@@ -35,6 +36,44 @@ cards: ContextVar[list | None] = ContextVar("chat_cards", default=None)
 raw_input: ContextVar[str | None] = ContextVar("chat_raw_input", default=None)
 # 需要使用者點選的候選(商品或客戶),前端會畫成按鈕
 choices: ContextVar[list | None] = ContextVar("chat_choices", default=None)
+# 等待使用者按按鈕確認的動作(建單、改明細、送審)。AI 沒有寫入工具,只能產生這些「待確認卡片」,
+# 實際寫入由前端按鈕直接呼叫既有 API 完成,完全不經過模型(human-in-the-loop)。
+actions: ContextVar[list | None] = ContextVar("chat_actions", default=None)
+
+
+def _propose(action: dict) -> None:
+    lst = actions.get()
+    if lst is not None:
+        lst.append(action)
+
+
+def _user_numbers(tc) -> set[int]:
+    """這段對話中「使用者自己說過」的數字(支援 1,000、2萬、1.5萬、3千)。
+    用來擋住 AI 自己編數量(例如從「1000 萬的單」反推出 20 萬件)。"""
+    texts = []
+    for ev in getattr(getattr(tc, "session", None), "events", None) or []:
+        if ev.author == "user" and ev.content:
+            texts += [p.text or "" for p in ev.content.parts or []]
+    current = getattr(tc, "user_content", None)
+    if current:
+        texts += [p.text or "" for p in current.parts or []]
+    nums = set()
+    for m in re.finditer(r"(\d[\d,]*(?:\.\d+)?)\s*(萬|万|千|[kK])?", " ".join(texts)):
+        value = Decimal(m.group(1).replace(",", "")) * {"萬": 10000, "万": 10000, "千": 1000, "k": 1000, "K": 1000}.get(m.group(2) or "", 1)
+        if value == value.to_integral_value():
+            nums.add(int(value))
+    return nums
+
+
+def _unconfirmed_qty(tc, qtys) -> dict | None:
+    said = _user_numbers(tc)
+    missing = [q for q in qtys if q not in said]
+    if missing:
+        return {"error": f"數量 {', '.join(map(str, missing))} 不是使用者說過的數字。請向使用者確認每項商品的數量,不要自行推算。"}
+    return None
+
+
+PENDING_NOTE = "已顯示確認卡片,尚未寫入。請使用者檢查後按卡片上的按鈕確認;你不能代為確認,也不要說已完成。"
 
 
 def _offer(kind: str, rows: list[dict]) -> None:
@@ -68,6 +107,9 @@ def _run(name: str, tc: ToolContext, args: dict, fn):
         except HTTPException as e:
             log.warning("tool %s 失敗: %s", name, e.detail)
             return {"error": e.detail}
+        except ValidationError as e:  # 例如數量超過上限
+            log.warning("tool %s 參數不合法: %s", name, e)
+            return {"error": "輸入不合法:" + ";".join(err["msg"] for err in e.errors())}
     log.info("tool %s ok", name)
     return result
 
@@ -156,15 +198,6 @@ def search_customers(keyword: str, tool_context: ToolContext) -> dict:
 def get_today_prices(tool_context: ToolContext) -> dict:
     """查今日五種金屬(金、銀、銅、鐵、鎢)價格與漲跌幅,單位為新台幣/公克。"""
     return _run("get_today_prices", tool_context, {}, lambda db, user: {"prices": prices_today(db, user)})
-
-
-def create_order(customer_id: int, items: list[OrderLine], tool_context: ToolContext) -> dict:
-    """建立報價單(狀態:待報價)。customer_id 與每個 product_id 都必須是已確認的 ID。
-    金額由系統依當日價格計算,不要自己算。"""
-    def fn(db, user):
-        body = OrderIn(customer_id=customer_id, items=[i.model_dump() for i in items], source="ai", raw_input=raw_input.get())
-        return _card(orders.create_order(body, db, user))
-    return _run("create_order", tool_context, {"customer_id": customer_id, "items": [i.model_dump() for i in items]}, fn)
 
 
 def _all_orders(db, user, q=None, status=None, date_from=None, date_to=None) -> list[dict]:
@@ -271,23 +304,67 @@ def get_order(order_id: int, tool_context: ToolContext) -> dict:
     return _run("get_order", tool_context, {"order_id": order_id}, lambda db, user: _card(orders.get_order(order_id, db, user)))
 
 
-def update_order_item(order_id: int, item_id: int, tool_context: ToolContext, qty: int | None = None, unit_price: float | None = None) -> dict:
-    """修改單據明細的數量或單價(只限待報價、待審核)。改數量時系統會重算建議單價。item_id 取自 get_order / create_order 的 items。"""
+
+def preview_quote(customer_id: int, items: list[OrderLine], tool_context: ToolContext) -> dict:
+    """試算報價單(不寫入資料庫),並在畫面顯示「確認建立」卡片,由使用者按按鈕才會真的建單。
+    customer_id、每個 product_id、qty 都必須是使用者明確提供或從候選中選定的,不可自行挑選或推測。
+    單價與合計由系統依當日價格計算。"""
     def fn(db, user):
-        body = ItemPatch(qty=qty, unit_price=unit_price)
-        return _card(orders.patch_item(order_id, item_id, body, db, user))
-    return _run("update_order_item", tool_context, {"order_id": order_id, "item_id": item_id, "qty": qty, "unit_price": unit_price}, fn)
+        cust = db.get(Customer, customer_id)
+        if not cust or cust.is_deleted:
+            return {"error": "找不到客戶"}
+        if err := _unconfirmed_qty(tool_context, [i.qty for i in items]):
+            return err
+        lines = [{"product_id": i.product_id, "qty": i.qty} for i in items]
+        pv = orders.preview_new(PreviewIn(items=lines), db, user)
+        rows = [{"product_id": ln["product_id"], "product_name": r["product_name"], "qty": r["qty"],
+                 "volume_discount": r["volume_discount"], "unit_price": r["final_unit_price"], "line_total": r["line_total"]}
+                for ln, r in zip(lines, pv["items"])]
+        _propose({"kind": "create", "customer_id": cust.id, "customer_name": cust.name, "items": rows,
+                  "total_amount": pv["total_amount"], "raw_input": raw_input.get()})
+        return {"customer_name": cust.name, "items": rows, "total_amount": pv["total_amount"], "status": "待確認", "note": PENDING_NOTE}
+    return _run("preview_quote", tool_context, {"customer_id": customer_id, "items": [i.model_dump() for i in items]}, fn)
 
 
-def submit_order(order_id: int, tool_context: ToolContext) -> dict:
-    """送審:待報價 → 待審核,並通知經理。只有使用者明確表示「客戶要買」或「送審」時才可呼叫。"""
+def preview_item_change(order_id: int, item_id: int, tool_context: ToolContext, qty: int | None = None,
+                        unit_price: float | None = None) -> dict:
+    """試算修改單據明細的數量或單價(只限待報價、待審核,不寫入),並顯示「確認修改」卡片,由使用者按按鈕才會修改。
+    item_id 取自 get_order 的 items。改數量時系統會依新數量重算建議單價。"""
     def fn(db, user):
-        bg = BackgroundTasks()
-        result = orders.submit(order_id, bg, db, user)
-        for t in bg.tasks:  # 寄通知信(沒設定 SMTP 時只寫 log)
-            t.func(*t.args, **t.kwargs)
-        return _card(result)
-    return _run("submit_order", tool_context, {"order_id": order_id}, fn)
+        if qty is None and unit_price is None:
+            return {"error": "請提供要改的數量或單價"}
+        if qty is not None and (err := _unconfirmed_qty(tool_context, [qty])):
+            return err
+        o = orders.load_order(db, order_id, user)
+        if o.status not in orders.EDITABLE:
+            return {"error": "只有待報價、待審核的單據可修改"}
+        it = next((i for i in o.items if i.id == item_id), None)
+        if not it:
+            return {"error": "找不到明細"}
+        change = EditPreviewItem(item_id=item_id, qty=qty, unit_price=Decimal(str(unit_price)) if unit_price else None)
+        pv = orders.preview_edit(order_id, EditPreviewIn(items=[change]), db, user)
+        new = next(r for r in pv["items"] if r["key"] == item_id)
+        detail = {"order_id": o.id, "order_no": o.order_no, "item_id": item_id, "product_name": it.product.name,
+                  "old_qty": it.qty, "new_qty": new["qty"], "old_unit_price": float(it.final_unit_price),
+                  "new_unit_price": new["final_unit_price"], "new_line_total": new["line_total"],
+                  "new_total_amount": pv["total_amount"], "patch": {k: v for k, v in (("qty", qty), ("unit_price", unit_price)) if v is not None}}
+        _propose({"kind": "update", **detail})
+        return {**{k: v for k, v in detail.items() if k != "patch"}, "status": "待確認", "note": PENDING_NOTE}
+    return _run("preview_item_change", tool_context, {"order_id": order_id, "item_id": item_id, "qty": qty, "unit_price": unit_price}, fn)
 
 
-TOOLS = [get_current_user, search_products, search_customers, get_today_prices, create_order, get_order, search_orders, order_stats, order_cost_summary, update_order_item, submit_order]
+def request_submit(order_id: int, tool_context: ToolContext) -> dict:
+    """使用者表示客戶要買、要送審時使用:顯示「確認送審」卡片(待報價 → 待審核,會通知經理),由使用者按按鈕才會送審。"""
+    def fn(db, user):
+        o = orders.load_order(db, order_id, user)
+        if o.status != "待報價":
+            return {"error": "只有待報價的單據可送審"}
+        detail = {"order_id": o.id, "order_no": o.order_no, "customer_name": o.customer.name, "total_amount": float(o.total_amount)}
+        _propose({"kind": "submit", **detail})
+        return {**detail, "status": "待確認", "note": PENDING_NOTE}
+    return _run("request_submit", tool_context, {"order_id": order_id}, fn)
+
+
+# AI 只有讀取與「產生待確認卡片」的工具,沒有任何會直接寫入資料庫的工具
+TOOLS = [get_current_user, search_products, search_customers, get_today_prices, get_order, search_orders, order_stats,
+         order_cost_summary, preview_quote, preview_item_change, request_submit]

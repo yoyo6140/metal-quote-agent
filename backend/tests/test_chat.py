@@ -18,9 +18,10 @@ def user_id(username: str) -> int:
         return db.scalar(select(User.id).where(User.username == username))
 
 
-def ctx(username: str):
-    """模擬 ADK 的 ToolContext:工具只用到 state 裡的 user_id。"""
-    return SimpleNamespace(state={"user_id": user_id(username)})
+def ctx(username: str, said: str = ""):
+    """模擬 ADK 的 ToolContext:工具用到 state 裡的 user_id,以及 session 裡使用者說過的話(said)。"""
+    event = SimpleNamespace(author="user", content=SimpleNamespace(parts=[SimpleNamespace(text=said)]))
+    return SimpleNamespace(state={"user_id": user_id(username)}, session=SimpleNamespace(events=[event]), user_content=None)
 
 
 def listed(client, headers) -> list[dict]:
@@ -104,3 +105,65 @@ def test_order_cost_summary_manager_only(client, login):
 
     with_closed = tools.order_cost_summary(ctx("manager"), include_closed=True)
     assert with_closed["order_count"] == r["order_count"] + r["excluded_closed"]
+
+
+def test_ai_has_no_direct_write_tools():
+    names = {t.__name__ for t in tools.TOOLS}
+    assert not names & {"create_order", "update_order_item", "submit_order"}
+    assert {"preview_quote", "preview_item_change", "request_submit"} <= names
+
+
+def count_orders() -> int:
+    from sqlalchemy import func
+
+    from app.order.model import Order
+    with SessionLocal() as db:
+        return db.scalar(select(func.count()).select_from(Order))
+
+
+def capture_actions():
+    lst: list = []
+    return lst, tools.actions.set(lst)
+
+
+def test_preview_quote_writes_nothing():
+    before = count_orders()
+    lst, token = capture_actions()
+    try:
+        r = tools.preview_quote(1, [tools.OrderLine(product_id=4, qty=500)], ctx("sales", "宏達電子 支架 500 件"))
+    finally:
+        tools.actions.reset(token)
+    assert count_orders() == before  # 沒有寫入
+    assert r["status"] == "待確認" and r["total_amount"] > 0
+    assert lst and lst[0]["kind"] == "create" and lst[0]["total_amount"] == r["total_amount"]
+    assert lst[0]["items"][0]["qty"] == 500
+
+
+def test_preview_quote_rejects_bad_input():
+    assert tools.preview_quote(99999, [tools.OrderLine(product_id=4, qty=1)], ctx("sales")) == {"error": "找不到客戶"}
+    big = ctx("sales", "200萬件")
+    assert "error" in tools.preview_quote(1, [tools.OrderLine(product_id=4, qty=2_000_000)], big)  # 超過數量上限
+
+
+def test_preview_rejects_quantity_user_never_said():
+    # 使用者只說「1000 萬的單」,AI 自己反推出 20 萬件 → 擋下
+    r = tools.preview_quote(1, [tools.OrderLine(product_id=7, qty=200_000)], ctx("sales", "幫我開一張 1000 萬的訂單"))
+    assert "error" in r and "200000" in r["error"]
+    assert tools._user_numbers(ctx("sales", "支架 1,000 件、端子 2萬、鑽頭 1.5萬")) >= {1000, 20000, 15000}
+
+
+def test_preview_item_change_and_submit_follow_permission(client, login):
+    other = next(o for o in listed(client, login("manager")) if o["sales_name"] != "林業務" and o["status"] == "待報價")
+    assert tools.preview_item_change(other["id"], 1, ctx("sales", "改成 10 件"), qty=10) == {"error": "找不到單據"}
+    assert tools.request_submit(other["id"], ctx("sales")) == {"error": "找不到單據"}
+
+    detail = client.get(f"/api/orders/{other['id']}", headers=login("manager")).json()
+    item = detail["items"][0]
+    new_qty = item["qty"] + 1
+    r = tools.preview_item_change(other["id"], item["id"], ctx("manager", f"數量改成 {new_qty}"), qty=new_qty)
+    assert r["status"] == "待確認" and r["new_qty"] == item["qty"] + 1
+    after = client.get(f"/api/orders/{other['id']}", headers=login("manager")).json()
+    assert after["items"][0]["qty"] == item["qty"]  # 只試算,沒改到資料
+
+    done = next(o for o in listed(client, login("manager")) if o["status"] == "已完成")
+    assert tools.request_submit(done["id"], ctx("manager")) == {"error": "只有待報價的單據可送審"}
