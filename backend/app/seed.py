@@ -19,7 +19,7 @@ from .customer.model import Customer
 from .order.model import Order, OrderItem, OrderStatusLog
 from .order.service import build_item, edit_item
 from .overview import model as _overview_model  # noqa: F401  確保所有資料表都已註冊,create_all 才會建立
-from .price.model import Material, MaterialPrice
+from .price.model import Material, MaterialPrice, PriceLog  # noqa: F401  (PriceLog 讓 create_all 建表)
 from .price.service import SEED_MATERIALS, latest_prices
 from .product.model import Product, ProductAlias, ProductMaterial
 from .seed_data import (CUSTOMERS, DEMO_PASSWORD, EXTRA_CUSTOMERS, EXTRA_PRODUCTS, EXTRA_USERS, FLOWS, LOG_NOTES, ORDERS,
@@ -30,9 +30,9 @@ from .user.model import User
 
 
 def add_products(db: Session, rows, mats: dict[str, Material]) -> None:
-    for name, grams, loss, fee, margin, aliases in rows:
-        p = Product(name=name, loss_rate=D(loss), processing_fee=D(fee), base_margin=D(margin))
-        p.materials = [ProductMaterial(material_id=mats[c].id, grams=D(g)) for c, g in grams.items()]
+    for name, grams, fee, margin, aliases in rows:
+        p = Product(name=name, processing_fee=D(fee), base_margin=D(margin))
+        p.materials = [ProductMaterial(material_id=mats[c].id, grams=g) for c, g in grams.items()]
         p.aliases = [ProductAlias(alias=a) for a in aliases]
         db.add(p)
 
