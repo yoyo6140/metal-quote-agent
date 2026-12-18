@@ -23,6 +23,10 @@ class OrderIn(BaseModel):
     raw_input: str | None = None
 
 
+class ExportIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+
+
 class PreviewIn(BaseModel):
     items: list[ItemIn] = Field(min_length=1)
 

@@ -7,6 +7,8 @@ interface Options {
   title: string
   description?: ReactNode
   confirmText?: string
+  /** 關閉按鈕文字(預設「取消」;確認按鈕本身是「取消…」時改用「返回」避免混淆) */
+  cancelText?: string
   danger?: boolean
   /** 有填表示需要輸入文字(例如拒絕原因),必填 */
   reasonLabel?: string
@@ -49,7 +51,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           </DialogHeader>
           {needText && <Textarea placeholder={opts?.reasonLabel} value={text} onChange={e => setText(e.target.value)} autoFocus />}
           <DialogFooter>
-            <button className={btnGhost} onClick={() => close(null)}>取消</button>
+            <button className={btnGhost} onClick={() => close(null)}>{opts?.cancelText ?? '取消'}</button>
             <button className={opts?.danger ? btnDanger : btnPrimary} disabled={needText && !text.trim()} onClick={() => close(needText ? text.trim() : '')}>
               {opts?.confirmText ?? '確認'}
             </button>
