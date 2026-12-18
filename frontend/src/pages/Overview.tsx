@@ -46,7 +46,7 @@ export default function Overview() {
           <h2 className="font-bold">通知一覽</h2>
           <button className={btnGhost + ' ml-auto'} disabled={!nt?.unread} onClick={readAll}>全部已讀</button>
         </div>
-        <Table head={['', '時間', '單號', '客戶', '狀態變更', '操作者', '備註', '郵件']}>
+        <Table head={['', '時間', '單號', '客戶', '狀態變更', '操作者', '備註']}>
           {nt?.items.map(n => (
             <tr key={n.id} className={n.is_read ? '' : 'cursor-pointer bg-red-50/40 font-medium'} onClick={() => read(n)}>
               <td className="w-4 pl-3">{!n.is_read && <span aria-label="未讀" className="block size-2 rounded-full bg-red-500" />}</td>
@@ -56,7 +56,6 @@ export default function Overview() {
               <td className="px-2 whitespace-nowrap">{n.from_status ? <><Badge s={n.from_status} /> → </> : null}<Badge s={n.to_status} /></td>
               <td className="px-2">{n.changed_by}</td>
               <td className="px-2 text-muted-foreground">{n.note}</td>
-              <td className="px-2 text-xs">{n.email_sent ? '已寄出' : '—'}</td>
             </tr>
           ))}
         </Table>
