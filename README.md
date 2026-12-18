@@ -1,7 +1,7 @@
 # metal-quote-agent
 AI Agent報價系統 會每日自動抓取最新金屬資料 然後透過對話 產生新的報價單
 
-設計文件:`AI agent 報價系統設計文件.md`。目前完成第一階段(手動流程),第二階段(AI 聊天報價)尚未開始。
+設計文件:`AI agent 報價系統設計文件.md`。第一階段(手動流程)與第二階段(AI 聊天報價,Google ADK + Gemini)都已完成。
 
 ## 前置需求
 - Docker(跑 PostgreSQL)
@@ -56,7 +56,7 @@ npm run dev
 | 業務 sales | `sales` |
 
 ## 設定(選用)
-不設定也能跑,預設值已寫在 `backend/app/config.py`。要自訂時,複製 `backend/.env.example` 成 `backend/` 底下的環境設定檔再修改,或直接設定同名環境變數:
+不設定也能跑(AI 助理除外),預設值已寫在 `backend/app/common/config.py`。要自訂時,複製 `backend/.env.example` 成 `backend/` 底下的環境設定檔再修改,或直接設定同名環境變數:
 
 | 變數 | 說明 |
 | --- | --- |
@@ -64,6 +64,24 @@ npm run dev
 | `JWT_SECRET` | 登入 token 簽章密鑰,正式環境務必更換 |
 | `CORS_ORIGINS` | 允許的前端網址,逗號分隔 |
 | `SMTP_USER`、`SMTP_PASSWORD` | Gmail 信箱與應用程式密碼;留空則不寄信,只寫 log |
+| `GOOGLE_API_KEY` | AI 助理用的 Gemini 金鑰(Google AI Studio 申請);留空則聊天視窗無法使用 |
+| `CHAT_MODEL` | 選填,AI 助理的模型名稱,預設 `gemini-3.5-flash-lite` |
+
+## AI 助理
+- 在 `backend/.env` 設定 `GOOGLE_API_KEY` 後重啟後端,登入網頁點導覽列最右邊的對話按鈕即可使用。
+- AI 只能做目前登入者有權限做的事:查商品與價格、建立/修改待報價與待審核的單、送審、查單與統計(業務只看得到自己的單、看不到成本毛利);核可之後的流程一律人工操作。
+
+### 用 adk web 看每一步(除錯、展示用)
+另開一個終端機(資料庫要先啟動,後端可不開):
+```
+cd backend
+.venv\Scripts\activate
+adk web adk_agents --port 8100
+```
+打開 http://localhost:8100,左上角選 agent:`quote_agent_admin`、`quote_agent_manager`、`quote_agent_sales` 分別以主管、經理、業務身分對話(`quote_agent` 的身分由環境變數 `CHAT_DEBUG_USER` 決定,預設業務)。左側 Events / Traces 可看每次模型呼叫、工具名稱與參數。
+- 金鑰會從 `backend/.env` 讀取;讀不到時先在同一個終端機 `set GOOGLE_API_KEY=金鑰`(cmd,不加引號)。
+- 改了程式要重開 `adk web` 才會生效。
+- `adk web` 沒有登入,只供本機使用,**不要部署到正式環境**。
 
 ## 停止與重置
 - 停止資料庫:`docker compose down`(加 `-v` 會連資料一起刪除,等於重置)

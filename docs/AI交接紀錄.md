@@ -2,11 +2,11 @@
 
 給接手的 AI 看的簡短狀態說明。**開始工作前先讀這份;完成一段工作後更新它。** 規格以 `AI agent 報價系統設計文件.md` 為準,這份只記「現況、決策、陷阱」。
 
-最後更新:2026-12-18(ADK 已在 adk web 實測可對話與呼叫工具;新增 get_current_user)
+最後更新:2026-12-18(AI 聊天已用 Google ADK 串接,adk web 實測通過;前端 /api/chat 尚未實測)
 
 ## 現況
 - **第一階段(手動流程)已完成**:登入與三種角色、商品與客戶、每日抓價、新增報價單、審核、狀態切換、Email 通知、系統管理。
-- **第二階段(AI 聊天自動報價)已寫完但未實機驗證**(沒有 API 金鑰可測,只跑過 ruff、前端 lint/build、`adk web` 能載入 agent):用 Google ADK + Gemini,見下方「AI 聊天(ADK)」。
+- **第二階段(AI 聊天自動報價)已完成並在 `adk web` 實測**:用 Google ADK + Gemini,見下方「AI 聊天(ADK)」。**前端聊天視窗(`/api/chat`)尚未實測**。
 - GitHub:`yoyo6140/metal-quote-agent`,`main` 已推送(2026-12-17 已改寫歷史移除舊 commit 的 Claude 共同作者並強制推送,commit 編號因此改變;本機備份分支 `backup-before-rewrite` 可刪);CI 分成 `.github/workflows/ci-backend.yml` 與 `ci-frontend.yml`(用 paths 篩選,只改一邊不會跑另一邊),**尚未確認在 GitHub 上實際跑過**(後端用 Python 3.14)。
 - 未 commit 的改動以 `git status` 為準。
 
@@ -45,15 +45,22 @@
 - 介面:確認/刪除/取消/核可/送審/切換狀態/覆蓋價格一律彈窗確認(`components/confirm.tsx` 的 `useConfirm`);新增、編輯使用者與商品用彈窗;訂單列表每頁 12 筆,有搜尋、日期區間、狀態篩選;價格走勢圖已移除(後端 history API 保留);登入頁可顯示密碼;按鈕統一手指游標。
 
 ## AI 聊天(ADK)
-- **選 ADK 的原因(使用者拍板)**:面試被問如何除錯時,可在本機開 `adk web` 讓對方看每一步的模型呼叫、工具呼叫與參數(Trace)。**模型用 Gemini**(不是規格書原寫的 Claude),預設 `gemini-3.5-flash-lite`,用環境變數 `CHAT_MODEL` 切換;金鑰 `GOOGLE_API_KEY`(`common/config.py` 讀入後設進環境變數,沒設則 `/api/chat` 回 503)。免費額度:Flash Lite 每天 500 次請求,3.x Flash 只有 20 次(一則訊息會呼叫模型 2~4 次,不夠開發);Gemma 4 額度大但每分鐘僅 16K token、工具呼叫是否可用未驗證,**等實測再決定**。
-- 程式:`app/chat/agent.py`(root_agent 與系統提示)、`tools.py`(10 個工具)、`router.py`(`POST /api/chat`,無狀態:前端帶整段文字對話,後端每次建新的 InMemory session 並重放歷史)。
-- **工具直接呼叫既有 router 函式**(`orders.create_order`、`patch_item`、`submit` 等)並傳入登入者,權限與金額計算完全沿用,AI 沒有捷徑。登入者放在 session state 的 `user_id`,模型不能指定。工具有:get_current_user(回傳姓名、角色、可查範圍,讓 AI 回答「我是誰」)、search_products、search_customers、get_today_prices、create_order(source=ai,raw_input=原話)、get_order、update_order_item、submit_order。核可、拒絕、之後的狀態切換 AI 不做。
-- 報價卡與候選按鈕不經模型:工具把完整單據塞進 ContextVar(`tools.cards`、`tools.choices`),router 收集後與回覆文字一起回給前端(`{reply, cards, choices}`);模型只拿到精簡版,系統提示要求不重複金額。`ChatPanel.tsx` 畫卡片(可點進單據)與候選按鈕(點了會送出「選商品:名稱(ID n)」)。
-- **adk web 本機除錯**(Windows cmd 需先 `set PYTHONPATH=%CD%`,否則 No module named app;8000 被後端佔用時加 `--port 8100`):`cd backend && adk web adk_agents`(入口 `adk_agents/quote_agent`),沒有登入者時工具用環境變數 `CHAT_DEBUG_USER` 指定的帳號(預設 sales)。同樣需要 `GOOGLE_API_KEY`。
-- **adk web 實測(2026-12-18,sales 身分)**:查價、建單、候選追問、改數量、送審、拒絕核可、拒絕非報價問題、不被「我是經理」騙,全部正常;`create_order` 巢狀參數 Flash Lite 帶得穩。找不到商品/客戶時改回傳全部名稱(移除 difflib 相似度,中文效果差);系統提示加「無法查成本毛利,業務無權」。測試建立的單 O20261218-0025(待報價)、0026(待審核)是 AI 測試資料。
-- **adk web 切換身分**:`adk_agents/` 下有 `quote_agent`(依 `CHAT_DEBUG_USER`,預設 sales)與 `quote_agent_admin`/`_manager`/`_sales`,左上角下拉切換。後三者由 `chat/agent.py` 的 `debug_agent(username)` 用 `root_agent.clone()` 加 `before_agent_callback` 把 user_id 寫進 state,工具與提示完全共用。各 agent.py 已自行加 backend 到 sys.path,不必再設 PYTHONPATH。
-- **search_orders / order_stats**:透過 `orders.list_orders` 取全部符合單據(業務自動只看自己的),order_stats 依客戶或狀態分組,用 Decimal 加總後回傳,模型不自己算。系統提示改為函式,結尾附今天日期(台灣時間),讓「這個月」能換算日期。
-- 風險/待驗證:ContextVar 是否能傳進 ADK 執行同步工具的執行緒(若報價卡沒出現就是這裡);create_order 的 `list[OrderLine]` 參數 Gemini 是否穩定;Flash Lite 的工具呼叫品質。依賴 `google-adk` 已加進 `requirements.txt`(本機需重新 `pip install`)。
+- **選 ADK 的原因(使用者拍板)**:面試被問如何除錯時,可在本機開 `adk web` 讓對方看每一步的模型呼叫、工具呼叫與參數(Trace)。**模型用 Gemini**(不是規格書原寫的 Claude),預設 `gemini-3.5-flash-lite`,用環境變數 `CHAT_MODEL` 切換;金鑰 `GOOGLE_API_KEY`(放 `backend/.env`,`common/config.py` 讀入後設進環境變數,沒設則 `/api/chat` 回 503)。免費額度:Flash Lite 每天 500 次請求(一則訊息會呼叫模型 2~4 次)。
+- 程式:`app/chat/agent.py`(`root_agent`、系統提示、`debug_agent`)、`tools.py`(10 個工具)、`router.py`(`POST /api/chat`,無狀態:前端帶整段文字對話,後端每次建新的 InMemory session 並重放歷史)。系統提示是函式,結尾附今天日期(台灣時間),讓「這個月」能換算。
+- **工具直接呼叫既有 router 函式**並傳入登入者,權限與金額計算完全沿用,AI 沒有捷徑。登入者放在 session state 的 `user_id`,模型不能指定。工具:
+  - `get_current_user`(姓名、角色、可查範圍)、`search_products`、`search_customers`(找不到時回傳全部名稱讓使用者選)、`get_today_prices`
+  - `create_order`(source=ai,raw_input=原話)、`get_order`、`update_order_item`、`submit_order`(待報價→待審核)
+  - `search_orders`(列單,最多 20 筆)、`order_stats`(依客戶或狀態統計單數與金額):都透過 `orders.list_orders` 取單,業務自動只看自己的;加總在工具內用 Decimal 算好
+  - 核可、拒絕與之後的狀態切換 AI 不做。模型拿到的單據是精簡版,**不含成本與毛利**(任何角色都一樣),系統提示要求被問時說明業務無權、經理/主管到單據頁看。
+- 報價卡與候選按鈕不經模型:工具把完整單據塞進 ContextVar(`tools.cards`、`tools.choices`),router 收集後與回覆文字一起回給前端(`{reply, cards, choices}`)。`ChatPanel.tsx` 畫卡片(可點進單據)與候選按鈕。
+- **adk web 本機除錯**:`cd backend && adk web adk_agents --port 8100`(8000 給後端)。左上角下拉切換 agent:
+  - `quote_agent`:身分依環境變數 `CHAT_DEBUG_USER`(預設 sales)
+  - `quote_agent_admin` / `_manager` / `_sales`:`chat/agent.py` 的 `debug_agent(username)` 用 `root_agent.clone()` 加 `before_agent_callback` 把該帳號的 user_id 寫進 state,工具與提示完全共用
+  - 各 `adk_agents/*/agent.py` 自行把 backend 加進 `sys.path`,不必設 PYTHONPATH。改程式後要重開 `adk web` 才會生效。`adk web` 的本機對話紀錄在 `.adk/`(已 gitignore)。
+  - 身分後門只在 adk web 生效:`/api/chat` 一定會寫入登入者的 user_id。正式環境只跑 uvicorn,不要部署 `adk web`。
+- **實測結果(2026-12-18,adk web,sales 身分)**:查身分、查價、建單、商品多筆時追問、沒給客戶時追問、改數量、送審、拒絕核可、拒絕非報價問題、不被「我是經理」騙、查別人的單被擋、找不到商品/客戶時列全部、業務問毛利時拒答,全部正常;`create_order` 巢狀參數 Flash Lite 帶得穩。測試建立的單 O20261218-0025(待報價)、0026(待審核)是 AI 測試資料。
+- **尚未實測**:前端聊天視窗(`/api/chat`)的報價卡與候選按鈕(ContextVar 能否傳進 ADK 執行同步工具的執行緒,若卡片沒出現就是這裡);`search_orders`、`order_stats`;admin/manager 身分的 agent。
+- 小問題:模型偶爾把自己講成使用者(「我是林業務…」),可在系統提示要求稱呼使用者為「您」。
 
 ## 待決與未做
 - 鐵、鎢模擬價:規格是「基準價 × (1 ± 1.5%)」,程式目前是從前一天價格隨機漫步,**兩者不一致,等使用者決定**。
@@ -67,6 +74,7 @@
 - 驗證完要清掉自己建的測試單,不要動使用者自己建立的資料。
 - shadcn CLI 的坑:會把冷門套件 `cn` 加回 `package.json`(應改用 `clsx` + `tailwind-merge` 的 `@/lib/utils`);因為 tsconfig 沒有 `baseUrl`,有時會把檔案建在 `frontend/@/` 這個錯誤資料夾,要搬回 `src/` 並刪掉。
 - Windows:cmd 不吃 `.venv/Scripts/python` 這種斜線路徑,啟用虛擬環境後直接用 `python`。Git Bash 的 curl 直接帶中文 JSON 會編碼錯誤,測試請用 Python 送請求並設 `PYTHONUTF8=1`。
+- **換行符號**:使用者的 Windows git 開了 `core.autocrlf`(工作目錄 CRLF、repo 內 LF)。用 Linux 環境的 git 操作時要加 `-c core.autocrlf=true`,否則會看到幾十個檔案「整份被改」;不要手動把檔案改成 LF 或 CRLF。
 - `.env` 類檔案不要讀、不要改(使用者權限規則禁止);範例在 `backend/.env.example`。
 
 ## 檢查指令
