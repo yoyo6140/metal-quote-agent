@@ -20,7 +20,7 @@ from ..common.deps import can_see_cost, current_user, manager_up
 from ..customer.model import Customer
 from ..price.service import latest_prices
 from ..product.model import Product
-from ..setting.service import get_settings
+from ..setting.service import ALERT_THRESHOLD, get_settings
 from ..user.model import User
 from .model import Order, OrderItem, OrderStatusLog
 from .notify import bg_send, manager_emails
@@ -49,12 +49,8 @@ def load_order(db: Session, oid: int, user: User) -> Order:
     return o
 
 
-def threshold(db: Session) -> Decimal:
-    return D(get_settings(db)["alert_threshold"])
-
-
 def out(db: Session, o: Order, user: User) -> dict:
-    d = order_out(o, user, threshold(db))
+    d = order_out(o, user, ALERT_THRESHOLD)
     d["next_statuses"] = next_statuses(o) if user.role != "sales" else []  # 已下單之後只有經理、主管能推進
     return d
 
@@ -97,7 +93,7 @@ def preview_new(body: PreviewIn, db: Session = Depends(get_db), user: User = Dep
 def create_order(body: OrderIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """新增報價單(狀態:待報價)。金額由後端依當日價格計算並鎖價。"""
     cust = db.get(Customer, body.customer_id)
-    if not cust:
+    if not cust or cust.is_deleted:
         raise HTTPException(404, "找不到客戶")
     st = get_settings(db)
     prices = latest_prices(db, today_tw())
@@ -159,8 +155,7 @@ def list_orders(
         ))
     total = db.scalar(select(func.count()).select_from(Order).where(*conds)) or 0
     rows = db.scalars(select(Order).where(*conds).order_by(Order.id.desc()).offset((page - 1) * page_size).limit(page_size))
-    thr = threshold(db)
-    return {"items": [order_out(o, user, thr, detail=False) for o in rows], "total": total, "page": page, "page_size": page_size}
+    return {"items": [order_out(o, user, ALERT_THRESHOLD, detail=False) for o in rows], "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/{oid}")

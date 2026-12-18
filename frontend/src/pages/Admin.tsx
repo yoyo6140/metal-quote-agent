@@ -148,19 +148,18 @@ function SettingsTab() {
   const [f, setF] = useState<any>(null)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
-  const cur = f ?? (data && { thr: data.alert_threshold * 100, tiers: data.discount_tiers.map(([m, d]: number[]) => ({ min: m, disc: +(d * 100).toFixed(4) })) })
+  const cur = f ?? (data && { tiers: data.discount_tiers.map(([m, d]: number[]) => ({ min: m, disc: +(d * 100).toFixed(4) })) })
   if (!cur) return <Err msg={error} />
   const set = (v: any) => setF({ ...cur, ...v })
   const save = async () => {
     setErr(''); setMsg('')
     try {
-      await api('/api/admin/settings', 'PUT', { alert_threshold: Number(cur.thr) / 100, discount_tiers: cur.tiers.map((t: any) => [Number(t.min), (Number(t.disc) / 100).toFixed(6)]) })
+      await api('/api/admin/settings', 'PUT', { discount_tiers: cur.tiers.map((t: any) => [Number(t.min), (Number(t.disc) / 100).toFixed(6)]) })
       setMsg('已儲存(只影響之後新增的報價單)')
     } catch (e: any) { setErr(e.message) }
   }
   return (
     <Card className="max-w-xl space-y-2"><h3 className="font-bold">報價規則</h3>
-      <label className="block text-xs text-muted-foreground">漲跌提醒門檻(%)<Input type="number" step="any" value={cur.thr} onChange={e => set({ thr: e.target.value })} /></label>
       <div className="text-xs text-muted-foreground">量大折扣(數量 ≥ 起始值時,毛利率扣的百分點)</div>
       {cur.tiers.map((t: any, i: number) => (
         <div key={i} className="flex items-center gap-2 text-sm">≥<Input className="w-24" type="number" value={t.min} onChange={e => set({ tiers: cur.tiers.map((x: any, j: number) => (j === i ? { ...x, min: e.target.value } : x)) })} />件 −
