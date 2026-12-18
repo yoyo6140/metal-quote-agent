@@ -88,3 +88,19 @@ def test_quota_zero_means_unlimited(monkeypatch):
     monkeypatch.setattr(settings, "chat_daily_limit", 0)
     with SessionLocal() as db:
         assert use_quota(db, db.get(User, user_id("sales03"))) is None
+
+
+def test_order_cost_summary_manager_only(client, login):
+    assert "error" in tools.order_cost_summary(ctx("sales"))
+
+    r = tools.order_cost_summary(ctx("manager"))
+    open_orders = [o for o in listed(client, login("manager")) if o["status"] not in tools.CLOSED]
+    assert r["order_count"] == len(open_orders)
+    assert Decimal(str(r["total_amount"])) == sum((Decimal(str(o["total_amount"])) for o in open_orders), Decimal(0))
+    # 各商品加總 = 整體(成本四捨五入到分,容許 1 分誤差)
+    assert abs(sum(p["cost"] for p in r["by_product"]) - r["total_cost"]) < 0.02
+    assert sum(p["amount"] for p in r["by_product"]) == r["total_amount"]
+    assert r["margin_pct"].endswith("%") and r["materials"] and all(m["grams"] > 0 for m in r["materials"])
+
+    with_closed = tools.order_cost_summary(ctx("manager"), include_closed=True)
+    assert with_closed["order_count"] == r["order_count"] + r["excluded_closed"]

@@ -58,3 +58,35 @@ def test_cannot_cancel_others_or_submitted(client, login):
     assert client.post(f"/api/orders/{other['id']}/cancel", headers=login("sales")).status_code == 404
     submitted = next(o for o in all_orders(client, login("sales")) if o["status"] == "待審核")
     assert client.post(f"/api/orders/{submitted['id']}/cancel", headers=login("sales")).status_code == 409
+
+
+def read_xlsx(content: bytes) -> dict[str, list[tuple]]:
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+    wb = load_workbook(BytesIO(content))
+    return {ws.title: list(ws.iter_rows(values_only=True)) for ws in wb.worksheets}
+
+
+def test_export_excel_follows_role(client, login):
+    everyone = all_orders(client, login("manager"))
+    mine = {o["order_no"] for o in all_orders(client, login("sales"))}
+    ids = [o["id"] for o in everyone[:6]]  # 混合自己和別人的單
+
+    r = client.post("/api/orders/export", json={"ids": ids}, headers=login("sales"))
+    assert r.status_code == 200, r.text
+    assert "filename*=UTF-8''" in r.headers["content-disposition"]
+    sheets = read_xlsx(r.content)
+    head, *rows = sheets["單據"]
+    assert "總成本" not in head and "毛利率" not in head  # 業務沒有成本毛利
+    assert "成本/件" not in sheets["明細"][0]
+    assert rows and {row[0] for row in rows} <= mine  # 別人的單被濾掉
+
+    sheets = read_xlsx(client.post("/api/orders/export", json={"ids": ids}, headers=login("manager")).content)
+    head, *rows = sheets["單據"]
+    assert "總成本" in head and "毛利率" in head and len(rows) == len(ids)
+
+
+def test_export_nothing_visible(client, login):
+    other = next(o for o in all_orders(client, login("manager")) if o["sales_name"] != "林業務")
+    assert client.post("/api/orders/export", json={"ids": [other["id"]]}, headers=login("sales")).status_code == 404
