@@ -6,12 +6,12 @@ import { Select as S, SelectContent, SelectItem, SelectTrigger, SelectValue } fr
 export interface Opt { value: string | number; label: string }
 
 /** shadcn Select 的簡易封裝:value 以字串傳遞,空字串代表未選擇。 */
-export function Select({ value, onChange, options, placeholder = '請選擇', className }: {
-  value: string | number; onChange: (v: string) => void; options: Opt[]; placeholder?: string; className?: string
+export function Select({ value, onChange, options, placeholder = '請選擇', className, disabled }: {
+  value: string | number; onChange: (v: string) => void; options: Opt[]; placeholder?: string; className?: string; disabled?: boolean
 }) {
   const items = options.map(o => ({ value: String(o.value), label: o.label }))
   return (
-    <S items={items} value={value === '' ? null : String(value)} onValueChange={v => onChange(v == null ? '' : String(v))}>
+    <S items={items} disabled={disabled} value={value === '' ? null : String(value)} onValueChange={v => onChange(v == null ? '' : String(v))}>
       <SelectTrigger className={className ?? 'w-full'}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>

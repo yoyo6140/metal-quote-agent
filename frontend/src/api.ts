@@ -22,6 +22,8 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
 
 export const money = (n: number) => 'NT$' + Math.round(n).toLocaleString()
 export const price = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+// 公克數:超過 1000 g 改用公斤顯示
+export const grams = (g: number) => (g >= 1000 ? `${(g / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 })} kg` : `${g.toLocaleString(undefined, { maximumFractionDigits: 2 })} g`)
 export const pct = (n: number | null | undefined, d = 1) => (n == null ? '-' : (n * 100).toFixed(d) + '%')
 // 每個角色能新增、編輯、刪除的對象角色(與後端 routers/users.py 的 MANAGEABLE 一致)
 export const manageable: Partial<Record<Role, Role[]>> = { admin: ['manager', 'sales'], manager: ['sales'] }

@@ -24,7 +24,7 @@ class Order(Base):
     raw_input: Mapped[str | None] = mapped_column(Text, nullable=True)
     price_date: Mapped[date] = mapped_column(Date)
     total_amount: Mapped[Decimal] = mapped_column(Money, default=0)
-    # 待報價 / 待審核 / 已下單 / 生產中 / 已出貨 / 已拒絕 / 已取消
+    # 待報價 / 待審核 / 已下單 / 生產中 / 已完成 / 已拒絕 / 已取消
     status: Mapped[str] = mapped_column(String(10), default="待報價")
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
