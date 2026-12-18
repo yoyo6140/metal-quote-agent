@@ -135,11 +135,11 @@ export default function OrderDetail() {
         <Card className="space-y-2"><h3 className="font-bold">切換狀態</h3>
           <Input placeholder="備註(選填)" value={note} onChange={e => setNote(e.target.value)} />
           <div className="flex justify-end gap-2">{o.next_statuses.map((s: string) => <button key={s} className={s === '已取消' ? btnDanger : btnPrimary} onClick={() => change(s)}>{s === '已取消' ? '取消訂單' : `切換為「${s}」`}</button>)}</div>
-          <p className="text-xs text-muted-foreground">每次切換會寄 Email 通知業務與所有經理{o.notify_customer ? ',並通知客戶' : ''}。已出貨後不可取消。</p>
+          <p className="text-xs text-muted-foreground">每次切換會寄 Email 通知業務與所有經理{o.notify_customer ? ',並通知客戶' : ''}。已完成後不可取消。</p>
         </Card>
       )}
 
-      {!canReview && ['已下單', '生產中', '已出貨'].includes(o.status) && <Card className="text-sm text-muted-foreground">已下單後的流程由經理或主管推進。</Card>}
+      {!canReview && ['已下單', '生產中', '已完成'].includes(o.status) && <Card className="text-sm text-muted-foreground">已下單後的流程由經理或主管推進。</Card>}
 
       <Card><h3 className="mb-2 font-bold">狀態紀錄</h3>
         <Table head={['時間', '變更', '備註', 'Email']}>

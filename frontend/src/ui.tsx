@@ -12,7 +12,7 @@ export const btnDanger = buttonVariants({ variant: 'destructive', size: 'default
 const colors: Record<string, string> = {
   待審核: 'bg-gold/25 text-gold-foreground', 已核可: 'bg-emerald-100 text-emerald-800', 已拒絕: 'bg-red-100 text-red-800',
   已轉單: 'bg-muted text-muted-foreground', 已下單: 'bg-sky-100 text-sky-800', 生產中: 'bg-indigo-100 text-indigo-800',
-  已出貨: 'bg-cyan-100 text-cyan-800', 已取消: 'bg-muted text-muted-foreground',
+  已完成: 'bg-cyan-100 text-cyan-800', 已取消: 'bg-muted text-muted-foreground',
 }
 export const Badge = ({ s }: { s: string }) => <SBadge variant="secondary" className={colors[s]}>{s}</SBadge>
 
