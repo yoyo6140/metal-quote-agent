@@ -1,0 +1,3 @@
+# 跑 AI 評估集(adk eval、adk web 的 Evals 分頁)才需要;CI 不安裝
+-r requirements-dev.txt
+google-adk[eval]

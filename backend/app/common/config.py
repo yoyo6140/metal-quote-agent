@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     timezone: str = "Asia/Taipei"
     google_api_key: str = ""  # AI 助理(Gemini);留空則 /api/chat 回 503
     chat_model: str = ""  # 留空用 gemini-3.5-flash-lite
+    chat_daily_limit: int = 50  # 每人每天可傳幾則 AI 訊息;0 = 不限制
 
 
 settings = Settings()

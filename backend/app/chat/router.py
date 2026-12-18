@@ -10,11 +10,17 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 from pydantic import BaseModel, Field
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 
+from ..common.clock import today_tw
+from ..common.config import settings
+from ..common.db import get_db
 from ..common.deps import current_user
 from ..user.model import User
 from . import tools
 from .agent import root_agent
+from .model import ChatUsage
 
 log = logging.getLogger("chat")
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -38,12 +44,27 @@ def _content(role: str, text: str) -> types.Content:
     return types.Content(role=role, parts=[types.Part(text=text)])
 
 
+def use_quota(db: Session, user: User) -> int | None:
+    """今日次數 +1 並回傳剩餘次數;超過上限回 429。上限為 0 時不限制(回傳 None)。"""
+    limit = settings.chat_daily_limit
+    if limit <= 0:
+        return None
+    stmt = insert(ChatUsage).values(user_id=user.id, day=today_tw(), count=1)
+    stmt = stmt.on_conflict_do_update(index_elements=["user_id", "day"], set_={"count": ChatUsage.count + 1}).returning(ChatUsage.count)
+    used = db.scalar(stmt)
+    db.commit()
+    if used > limit:
+        raise HTTPException(429, f"今天的 AI 使用次數已達上限({limit} 次),明天再試")
+    return limit - used
+
+
 @router.post("")
-async def chat(body: ChatIn, user: User = Depends(current_user)):
+async def chat(body: ChatIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     if not os.getenv("GOOGLE_API_KEY") and not os.getenv("GEMINI_API_KEY"):
         raise HTTPException(503, "尚未設定 GOOGLE_API_KEY,AI 助理無法使用")
     if body.messages[-1].role != "user":
         raise HTTPException(422, "最後一則必須是使用者訊息")
+    remaining = use_quota(db, user)
 
     # 每次請求建立新的 session,把前面的對話放進去(無狀態)
     session = await sessions.create_session(app_name=APP_NAME, user_id=str(user.id), session_id=uuid.uuid4().hex,
@@ -54,7 +75,9 @@ async def chat(body: ChatIn, user: User = Depends(current_user)):
 
     cards: list = []
     choices: list = []
-    t1, t2, t3 = tools.cards.set(cards), tools.choices.set(choices), tools.raw_input.set(body.messages[-1].text)
+    actions: list = []
+    t1, t2, t3, t4 = (tools.cards.set(cards), tools.choices.set(choices), tools.raw_input.set(body.messages[-1].text),
+                      tools.actions.set(actions))
     reply = ""
     try:
         async for ev in runner.run_async(user_id=str(user.id), session_id=session.id, new_message=_content("user", body.messages[-1].text)):
@@ -64,5 +87,5 @@ async def chat(body: ChatIn, user: User = Depends(current_user)):
         log.exception("chat 失敗")
         raise HTTPException(502, "AI 助理暫時無法回應,請稍後再試") from e
     finally:
-        tools.cards.reset(t1), tools.choices.reset(t2), tools.raw_input.reset(t3)
-    return {"reply": reply or "(沒有回覆)", "cards": cards, "choices": choices}
+        tools.cards.reset(t1), tools.choices.reset(t2), tools.raw_input.reset(t3), tools.actions.reset(t4)
+    return {"reply": reply or "(沒有回覆)", "cards": cards, "choices": choices, "actions": actions, "remaining": remaining}

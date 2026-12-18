@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Select } from '@/components/form'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { api, money } from '../api'
+import { api, download, money } from '../api'
 import { useAuth } from '../auth'
 import { Badge, btnGhost, btnPrimary, Card, Err, Table, useLoad } from '../ui'
 
@@ -18,6 +19,10 @@ export default function Orders() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [page, setPage] = useState(1)
+  // 勾選的單據(跨頁、換篩選條件都保留,方便一次挑多張下載)
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [downloading, setDownloading] = useState(false)
+  const [dlErr, setDlErr] = useState('')
 
   // 搜尋輸入停頓 300ms 後才查詢,並回到第 1 頁
   useEffect(() => { const t = setTimeout(() => { setDebounced(q.trim()); setPage(1) }, 300); return () => clearTimeout(t) }, [q])
@@ -37,6 +42,15 @@ export default function Orders() {
   const reset = () => { setQ(''); setDebounced(''); setStatus(ALL); setFrom(''); setTo(''); setPage(1) }
   const onFilter = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1) }
 
+  const pageIds: number[] = data?.items.map(o => o.id) ?? []
+  const allOnPage = pageIds.length > 0 && pageIds.every(id => selected.has(id))
+  const toggle = (id: number, on: boolean) => setSelected(s => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n })
+  const togglePage = (on: boolean) => setSelected(s => { const n = new Set(s); pageIds.forEach(id => (on ? n.add(id) : n.delete(id))); return n })
+  const exportExcel = async () => {
+    setDlErr(''); setDownloading(true)
+    try { await download('/api/orders/export', { ids: [...selected] }, '報價與訂單.xlsx') } catch (e: any) { setDlErr(e.message) } finally { setDownloading(false) }
+  }
+
   return (
     <div className="space-y-4">
       <Err msg={error} />
@@ -48,8 +62,6 @@ export default function Orders() {
         </Card>
       )}
       <Card>
-        <div className="mb-3 flex items-center"><h2 className="font-bold">報價與訂單</h2>
-          <Link to="/orders/new" className={btnPrimary + ' ml-auto'}>新增報價單</Link></div>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Input className="w-56" placeholder="搜尋單號、客戶、業務、商品" value={q} onChange={e => setQ(e.target.value)} />
           <div className="flex items-center gap-1 text-sm text-muted-foreground">
@@ -58,10 +70,20 @@ export default function Orders() {
           </div>
           <Select className="w-36" value={status} onChange={onFilter(setStatus)} options={[{ value: ALL, label: '全部狀態' }, ...STATUSES.map(s => ({ value: s, label: s }))]} />
           {filtered && <button className={btnGhost} onClick={reset}>清除條件</button>}
+          <div className="ml-auto flex items-center gap-2 text-sm">
+            {selected.size > 0 && <>
+              <span className="text-muted-foreground">已選 {selected.size} 筆</span>
+              <button className={btnGhost} onClick={() => setSelected(new Set())}>取消選取</button>
+            </>}
+            <Link to="/orders/new" className={btnPrimary}>新增報價單</Link>
+            <button className={btnPrimary} disabled={selected.size === 0 || downloading} onClick={exportExcel}>{downloading ? '下載中…' : '下載 Excel'}</button>
+          </div>
         </div>
-        <Table head={['單號', '客戶', '業務', '建立日期', '合計', '狀態']}>
+        <Err msg={dlErr} />
+        <Table head={[<Checkbox key="all" aria-label="全選本頁" checked={allOnPage} onCheckedChange={v => togglePage(v === true)} />, '單號', '客戶', '業務', '建立日期', '合計', '狀態']}>
           {data?.items.map(o => (
-            <tr key={o.id}>
+            <tr key={o.id} className={selected.has(o.id) ? 'bg-primary/5' : ''}>
+              <td className="w-8 px-2"><Checkbox aria-label={`選取 ${o.order_no}`} checked={selected.has(o.id)} onCheckedChange={v => toggle(o.id, v === true)} /></td>
               <td className="px-2 py-2"><Link className="text-primary underline" to={`/orders/${o.id}`}>{o.order_no}</Link>{o.source === 'ai' && <span className="ml-1.5 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">AI 建立</span>}</td>
               <td className="px-2">{o.customer_name}</td><td className="px-2">{o.sales_name}</td>
               <td className="px-2 whitespace-nowrap">{new Date(o.created_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })}</td>

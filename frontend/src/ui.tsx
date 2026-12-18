@@ -29,9 +29,9 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   return { data, error, reload: () => setTick(t => t + 1), setData }
 }
 
-export const Table = ({ head, children }: { head: string[]; children: ReactNode }) => (
+export const Table = ({ head, children }: { head: ReactNode[]; children: ReactNode }) => (
   <STable>
-    <TableHeader className="bg-muted/60"><TableRow>{head.map(h => <TableHead key={h} className="whitespace-nowrap">{h}</TableHead>)}</TableRow></TableHeader>
+    <TableHeader className="bg-muted/60"><TableRow>{head.map((h, i) => <TableHead key={i} className="whitespace-nowrap">{h}</TableHead>)}</TableRow></TableHeader>
     <TableBody>{children}</TableBody>
   </STable>
 )
