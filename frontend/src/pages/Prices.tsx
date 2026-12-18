@@ -11,7 +11,7 @@ export default function Prices() {
         {data?.map(p => (
           <tr key={p.code}>
             <td className="px-2 py-2">{p.name}</td><td className="px-2">{p.price_date}</td><td className="px-2">{p.price_twd_per_g.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
-            <td className={`px-2 ${p.alert ? 'font-bold text-amber-700' : ''}`}>{pct(p.change_pct, 2)}{p.alert && ' ⚠'}</td>
+            <td className="px-2">{pct(p.change_pct, 2)}</td>
             <td className="px-2">{srcName[p.source]}</td><td className="px-2 text-xs text-amber-700">{p.is_stale && '價格未更新'}</td>
           </tr>
         ))}

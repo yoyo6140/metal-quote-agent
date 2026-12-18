@@ -65,11 +65,3 @@ def margin_of(unit_price: Decimal, total_cost: Decimal) -> Decimal:
     if unit_price <= 0:
         return D(0)
     return q((unit_price - total_cost) / unit_price, "0.000001")
-
-
-def alert_materials(snapshot: dict, threshold: Decimal) -> list[dict]:
-    out = []
-    for m in snapshot.get("materials", []):
-        if m.get("change_pct") is not None and abs(D(m["change_pct"])) > threshold:
-            out.append({"name": m["name"], "change_pct": m["change_pct"]})
-    return out
