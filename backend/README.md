@@ -66,6 +66,15 @@ python -m uvicorn app.main:app --port 8000
 
 想看 AI 每一步的模型呼叫與工具參數,在 `backend` 目錄執行 `adk web adk_agents --port 8100`,打開 http://localhost:8100,左上角選 `quote_agent_admin` / `_manager` / `_sales` 切換身分。`adk web` 沒有登入機制,不要部署。
 
+## AI 評估集(黃金試題)
+`adk_agents/quote_agent_sales/basic.evalset.json` 與 `quote_agent_manager/basic.evalset.json` 是 AI 助理的固定試題,比對每題的**工具呼叫軌跡**(呼叫了哪些工具、參數是否完全相同),回覆文字不比對;門檻設在同資料夾的 `test_config.json`。試題都不會寫入資料庫,但依賴展示資料(例如單據 ID 2 屬於別的業務)。
+```
+pip install -r requirements-dev.txt
+adk eval adk_agents/quote_agent_sales adk_agents/quote_agent_sales/basic.evalset.json
+adk eval adk_agents/quote_agent_manager adk_agents/quote_agent_manager/basic.evalset.json
+```
+也可以在 `adk web` 選好 agent 後,從左側 **Evals** 分頁執行。改了系統提示、工具或換模型後都應重跑。每題會實際呼叫模型,會用到 API 額度。
+
 ## 開發用檢查
 `pip install -r requirements-dev.txt` 會多裝 ruff,執行 `ruff check app` 檢查程式碼(設定在 `ruff.toml`)。GitHub Actions 也會跑同樣的檢查。
 
