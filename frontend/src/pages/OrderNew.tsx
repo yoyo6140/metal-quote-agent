@@ -71,8 +71,10 @@ export default function OrderNew() {
         </div>
       )}
       <Err msg={error} />
-      <div className="flex justify-end"><button className={btnPrimary} disabled={busy} onClick={submit}>計算並建立</button></div>
-      <p className="text-xs text-muted-foreground">建立後狀態為「待報價」。客戶確定要買時,再按「確認要買」送審。</p>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">建立後狀態為「待報價」。客戶確定要買時,再按「確認要買」送審。</p>
+        <button className={btnPrimary + ' shrink-0'} disabled={busy} onClick={submit}>建立</button>
+      </div>
     </Card>
   )
 }
