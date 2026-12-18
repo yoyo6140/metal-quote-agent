@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     smtp_port: int = 465
     timezone: str = "Asia/Taipei"
     google_api_key: str = ""  # AI 助理(Gemini);留空則 /api/chat 回 503
+    chat_model: str = ""  # 留空用 gemini-3.5-flash-lite
 
 
 settings = Settings()
