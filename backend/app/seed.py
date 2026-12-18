@@ -19,7 +19,7 @@ from .customer.model import Customer
 from .order.model import Order, OrderItem, OrderStatusLog
 from .order.service import build_item, edit_item
 from .overview import model as _overview_model  # noqa: F401  確保所有資料表都已註冊,create_all 才會建立
-from .price.model import Material, MaterialPrice
+from .price.model import Material, MaterialPrice, PriceLog  # noqa: F401  (PriceLog 讓 create_all 建表)
 from .price.service import SEED_MATERIALS, latest_prices
 from .product.model import Product, ProductAlias, ProductMaterial
 from .seed_data import (CUSTOMERS, DEMO_PASSWORD, EXTRA_CUSTOMERS, EXTRA_PRODUCTS, EXTRA_USERS, FLOWS, LOG_NOTES, ORDERS,
