@@ -22,15 +22,17 @@ function Shell() {
   const [chat, setChat] = useState<ChatMsg[]>([])
   const toggleChat = (v: boolean) => { setChatOpen(v); localStorage.setItem('mqa_chat_open', v ? '1' : '0') }
   const [chatBusy, setChatBusy] = useState(false)
+  const [chatRemaining, setChatRemaining] = useState<number | null>(null) // 今日剩餘次數(後端回傳;null = 不限或還不知道)
   // 後端無狀態:每次帶整段對話(只送文字,錯誤訊息不算)
   const sendChat = async (text: string) => {
     const next: ChatMsg[] = [...chat, { role: 'user', text }]
     setChat(next)
     setChatBusy(true)
     try {
-      const r = await api<{ reply: string; cards: ChatMsg['cards']; choices: ChatMsg['choices'] }>('/api/chat', 'POST',
+      const r = await api<{ reply: string; cards: ChatMsg['cards']; choices: ChatMsg['choices']; remaining: number | null }>('/api/chat', 'POST',
         { messages: next.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })) })
       setChat(c => [...c, { role: 'assistant', text: r.reply, cards: r.cards, choices: r.choices }])
+      setChatRemaining(r.remaining)
     } catch (e) {
       setChat(c => [...c, { role: 'assistant', text: (e as Error).message, error: true }])
     } finally { setChatBusy(false) }
@@ -77,7 +79,7 @@ function Shell() {
           <Route path="*" element={<Navigate to="/overview" />} />
         </Routes>
       </div></main>
-      {chatOpen && <ChatPanel messages={chat} busy={chatBusy} onSend={sendChat} onClose={() => toggleChat(false)} />}
+      {chatOpen && <ChatPanel messages={chat} busy={chatBusy} remaining={chatRemaining} onSend={sendChat} onClose={() => toggleChat(false)} />}
       </div>
     </div>
   )

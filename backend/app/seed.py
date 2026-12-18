@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .chat import model as _chat_model  # noqa: F401  讓 create_all 建立 chat_usage
 from .common.clock import today_tw
 from .common.config import settings
 from .common.db import Base, SessionLocal, engine

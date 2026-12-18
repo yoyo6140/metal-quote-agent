@@ -1,3 +1,2 @@
 -r requirements.txt
 ruff>=0.8
-google-adk[eval]  # adk eval / adk web 的 Evals 分頁

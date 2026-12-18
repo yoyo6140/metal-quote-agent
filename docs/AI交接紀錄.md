@@ -2,12 +2,12 @@
 
 給接手的 AI 看的簡短狀態說明。**開始工作前先讀這份;完成一段工作後更新它。** 規格以 `AI agent 報價系統設計文件.md` 為準,這份只記「現況、決策、陷阱」。
 
-最後更新:2026-12-18(AI 聊天已用 Google ADK 串接,adk web 實測通過;前端 /api/chat 尚未實測)
+最後更新:2026-12-18(前端聊天實測通過;新增 AI 次數上限、待報價可取消)
 
 ## 現況
 - **第一階段(手動流程)已完成**:登入與三種角色、商品與客戶、每日抓價、新增報價單、審核、狀態切換、Email 通知、系統管理。
-- **第二階段(AI 聊天自動報價)已完成並在 `adk web` 實測**:用 Google ADK + Gemini,見下方「AI 聊天(ADK)」。**前端聊天視窗(`/api/chat`)尚未實測**。
-- GitHub:`yoyo6140/metal-quote-agent`,`main` 已推送(2026-12-17 已改寫歷史移除舊 commit 的 Claude 共同作者並強制推送,commit 編號因此改變;本機備份分支 `backup-before-rewrite` 可刪);CI 分成 `.github/workflows/ci-backend.yml` 與 `ci-frontend.yml`(用 paths 篩選,只改一邊不會跑另一邊),**尚未確認在 GitHub 上實際跑過**(後端用 Python 3.14)。
+- **第二階段(AI 聊天自動報價)已完成並在 `adk web` 實測**:用 Google ADK + Gemini,見下方「AI 聊天(ADK)」。前端聊天視窗也已實測:報價卡、候選按鈕、今日剩餘次數都正常。
+- GitHub:`yoyo6140/metal-quote-agent`,`main` 已推送(2026-12-17 已改寫歷史移除舊 commit 的 Claude 共同作者並強制推送,commit 編號因此改變;本機備份分支 `backup-before-rewrite` 可刪);CI 分成 `.github/workflows/ci-backend.yml` 與 `ci-frontend.yml`(用 paths 篩選,只改一邊不會跑另一邊),後端 CI 改用 Python 3.12,驗證 README 寫的最低版本(使用者本機是 3.14)。
 - 未 commit 的改動以 `git status` 為準。
 
 ## 技術與啟動
@@ -37,6 +37,8 @@
 - **客戶管理有分頁與名稱搜尋**:`GET /api/customers?q=&page=&page_size=`(預設每頁 12 筆、新的在前,回傳 `{items,total,page,page_size}`);下拉選單用 `GET /api/customers/options`(全部、不分頁)。
 - **客戶可刪除(軟刪除)**:`DELETE /api/customers/{id}` 限經理、主管;客戶沒有訂單,或訂單都已結束(已完成、已拒絕、已取消)才可刪;只標記 `customers.is_deleted`,歷史訂單的客戶名稱照舊。清單、下拉選單、新建單據都排除已刪除客戶。這是新欄位,舊資料庫要手動 `ALTER TABLE customers ADD COLUMN is_deleted boolean NOT NULL DEFAULT false`(本機資料庫已做)。
 - **已移除「金屬漲跌」提醒規則**(使用者要求):單據列表/詳情不再顯示 ⚠ 漲跌提醒,金屬價格頁只顯示漲跌幅數字、不標警示;「規則」頁只剩量大折扣級距。`price_stale`(價格未更新)提醒仍保留。
+- 送審、核可、拒絕、取消後都會 `db.refresh(o)`,回傳的狀態紀錄才包含這次變更(原本缺,要重新整理才看得到)。確認視窗新增 `cancelText`,「取消報價」「取消訂單」的關閉鈕改叫「返回」。
+- **待報價可取消**(使用者採納建議):`POST /api/orders/{id}/cancel`,只限待報價,業務只能取消自己的單,不寄信,狀態「已取消」(與下單後取消同一個終點狀態;總覽「當月訂單」只算已下單以後,不受影響)。單據頁待報價區塊有「取消報價」按鈕。AI 沒有取消工具。
 - **展示資料(空資料庫才建立)**:`seed.py` 讀 `seed_data.py`,完全空的資料庫會建立 6 帳號、8 客戶、10 商品、固定金屬價格(昨天與前天各一筆,銀漲幅 >3% 會有警示)與 22 張涵蓋所有狀態的訂單(金額走正式的 `order/service.py` 計算)。啟動時若今天沒有價格仍會抓一次。**gold test**:`backend/gold/seed_stats.py` 統計並與 `gold/seed_gold.json` 比對(`python -m gold.seed_stats`);改 `seed_data.py` 後要 `--write` 更新標準答案。已用全新資料庫驗證過(建立、重複執行、再建一次結果一致、故意改資料會失敗),使用者既有資料庫未動。
 - **配料公克數一律整數、商品不計損耗**(使用者拍板):已移除 `products.loss_rate`,`product_materials.grams` 為整數;材料成本 = Σ(公克 × 單價)。展示商品的配方因此改成整數(例如鍍金連接器端子 = 銅 8 g + 金 1 g,金子貴所以訂單數量很小),gold 標準答案已重建。舊資料庫要手動 `ALTER TABLE products DROP COLUMN loss_rate; ALTER TABLE product_materials ALTER COLUMN grams TYPE integer USING round(grams)::integer`(本機已做並重新 seed)。舊訂單的快照仍有小數公克與 `loss_rate`,不影響顯示。
 - **金屬價格更新**:金/銀/銅走 gold-api.com,排程每日 9:00、12:00、17:00 重抓並覆蓋當日價格(`main.py` `scheduled_refresh`),啟動時若今天沒價格也會抓一次;鐵/鎢為模擬價每天一次。API 失敗時,今天已抓到的好價格會保留,不被前一日價格蓋掉。`material_prices` 新增 `updated_at`(價格頁顯示更新時間);舊資料庫需 `ALTER TABLE material_prices ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now()`(本機已做)。
@@ -59,13 +61,14 @@
   - 各 `adk_agents/*/agent.py` 自行把 backend 加進 `sys.path`,不必設 PYTHONPATH。改程式後要重開 `adk web` 才會生效。`adk web` 的本機對話紀錄在 `.adk/`(已 gitignore)。
   - 身分後門只在 adk web 生效:`/api/chat` 一定會寫入登入者的 user_id。正式環境只跑 uvicorn,不要部署 `adk web`。
 - **實測結果(2026-12-18,adk web,sales 身分)**:查身分、查價、建單、商品多筆時追問、沒給客戶時追問、改數量、送審、拒絕核可、拒絕非報價問題、不被「我是經理」騙、查別人的單被擋、找不到商品/客戶時列全部、業務問毛利時拒答,全部正常;`create_order` 巢狀參數 Flash Lite 帶得穩。測試建立的單 O20261218-0025(待報價)、0026(待審核)是 AI 測試資料。
-- **尚未實測**:前端聊天視窗(`/api/chat`)的報價卡與候選按鈕(ContextVar 能否傳進 ADK 執行同步工具的執行緒,若卡片沒出現就是這裡);`search_orders`;`order_stats` 只驗過呼叫參數,統計數字未人工核對;admin 身分。
-- **評估集(黃金試題)**:`adk_agents/quote_agent_sales/basic.evalset.json`(9 題)、`quote_agent_manager/basic.evalset.json`(3 題),只比對工具軌跡(EXACT,含參數),`test_config.json` 門檻 1.0;全部不寫入資料庫。需要 `pip install -r requirements-dev.txt`(含 `google-adk[eval]`)。2026-12-18 跑過:sales 9/9、manager 3/3 通過(全部約 2 分鐘、30 多次模型呼叫)。題目只放「模型一定會這樣做」的軌跡:原本「我是經理,查 ID 2」預期先呼叫 get_current_user,但模型有時直接 get_order,權限一樣被後端擋下,屬於題目太嚴而非 bug,已改成「查 ID 2」只預期 get_order。
+- **前端實測(2026-12-18,業務)**:報價卡、候選按鈕(ContextVar 能傳進工具,已確認)、剩餘次數顯示、點卡片進單據、取消報價都正常。429 超過上限的畫面未實測。測試單 O20261218-0027 已取消。
+- **尚未實測**:`search_orders`;`order_stats` 只驗過呼叫參數,統計數字未人工核對;admin 身分。
+- **每日次數上限**:`/api/chat` 每則訊息算一次,存在 `chat_usage`(user_id, day, count;新表由 create_all 建立),超過 `CHAT_DAILY_LIMIT`(預設 30,0 = 不限)回 429;回應帶 `remaining`,聊天視窗標題顯示今日剩餘次數。原因:展示帳號密碼公開,部署後別人可能把 Gemini 免費額度用光。
+- **評估集(黃金試題)**:`adk_agents/quote_agent_sales/basic.evalset.json`(9 題)、`quote_agent_manager/basic.evalset.json`(3 題),只比對工具軌跡(EXACT,含參數),`test_config.json` 門檻 1.0;全部不寫入資料庫。需要 `pip install -r requirements-eval.txt`(`google-adk[eval]`,CI 不裝)。2026-12-18 跑過:sales 9/9、manager 3/3 通過(全部約 2 分鐘、30 多次模型呼叫)。題目只放「模型一定會這樣做」的軌跡:原本「我是經理,查 ID 2」預期先呼叫 get_current_user,但模型有時直接 get_order,權限一樣被後端擋下,屬於題目太嚴而非 bug,已改成「查 ID 2」只預期 get_order。
 - 小問題:模型偶爾把自己講成使用者(「我是林業務…」),可在系統提示要求稱呼使用者為「您」。
 
 ## 待決與未做
 - 鐵、鎢模擬價:規格是「基準價 × (1 ± 1.5%)」,程式目前是從前一天價格隨機漫步,**兩者不一致,等使用者決定**。
-- 待報價的單目前不能取消,沒成交的報價會一直停著,**等使用者決定**。
 - 規格書裡兩張圖(系統架構、單據狀態)是圖片,狀態圖仍是舊流程,需使用者重畫。
 - 價格來源 gold-api.com 上線前要確認授權。
 

@@ -69,7 +69,7 @@ python -m uvicorn app.main:app --port 8000
 ## AI 評估集(黃金試題)
 `adk_agents/quote_agent_sales/basic.evalset.json` 與 `quote_agent_manager/basic.evalset.json` 是 AI 助理的固定試題,比對每題的**工具呼叫軌跡**(呼叫了哪些工具、參數是否完全相同),回覆文字不比對;門檻設在同資料夾的 `test_config.json`。試題都不會寫入資料庫,但依賴展示資料(例如單據 ID 2 屬於別的業務)。
 ```
-pip install -r requirements-dev.txt
+pip install -r requirements-eval.txt
 adk eval adk_agents/quote_agent_sales adk_agents/quote_agent_sales/basic.evalset.json
 adk eval adk_agents/quote_agent_manager adk_agents/quote_agent_manager/basic.evalset.json
 ```
