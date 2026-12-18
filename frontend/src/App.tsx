@@ -8,6 +8,7 @@ import Customers from './pages/Customers'
 import Login from './pages/Login'
 import OrderDetail from './pages/OrderDetail'
 import OrderNew from './pages/OrderNew'
+import Overview from './pages/Overview'
 import Orders from './pages/Orders'
 import Prices from './pages/Prices'
 
@@ -16,7 +17,7 @@ function Shell() {
   const [open, setOpen] = useState(false)
   if (loading) return <p className="p-6">載入中…</p>
   if (!user) return <Navigate to="/login" replace />
-  const links: [string, string][] = [['/orders', '報價與訂單'], ['/orders/new', '新增報價單'], ['/customers', '客戶'], ['/prices', '金屬價格']]
+  const links: [string, string][] = [['/overview', '總覽'], ['/orders', '報價與訂單'], ['/orders/new', '新增報價單'], ['/customers', '客戶'], ['/prices', '金屬價格']]
   if (user.role === 'admin') links.push(['/admin', '系統管理'])
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -38,13 +39,14 @@ function Shell() {
       </header>
       <main className="mx-auto max-w-6xl p-4">
         <Routes>
+          <Route path="/overview" element={<Overview />} />
           <Route path="/orders" element={<Orders />} />
           <Route path="/orders/new" element={<OrderNew />} />
           <Route path="/orders/:id" element={<OrderDetail />} />
           <Route path="/customers" element={<Customers />} />
           <Route path="/prices" element={<Prices />} />
           <Route path="/admin" element={user.role === 'admin' ? <Admin /> : <Navigate to="/orders" />} />
-          <Route path="*" element={<Navigate to="/orders" />} />
+          <Route path="*" element={<Navigate to="/overview" />} />
         </Routes>
       </main>
     </div>

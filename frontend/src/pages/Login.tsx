@@ -14,12 +14,12 @@ export default function Login() {
   const [password, setPassword] = useState('demo1234')
   const [showPw, setShowPw] = useState(false)
   const [error, setError] = useState('')
-  if (user) return <Navigate to="/orders" replace />
+  if (user) return <Navigate to="/overview" replace />
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
       <Card className="w-full max-w-sm space-y-3 border-t-4 border-gold shadow-md">
         <h1 className="flex items-center gap-2 text-lg font-bold text-primary"><span className="inline-block size-3 rotate-45 rounded-[2px] bg-gold" />金屬報價系統</h1>
-        <form className="space-y-3" onSubmit={async e => { e.preventDefault(); try { await login(username, password); nav('/orders') } catch (x: any) { setError(x.message) } }}>
+        <form className="space-y-3" onSubmit={async e => { e.preventDefault(); try { await login(username, password); nav('/overview') } catch (x: any) { setError(x.message) } }}>
           <Input value={username} onChange={e => setUsername(e.target.value)} placeholder="帳號" />
           <div className="relative">
             <Input className="pr-9" type={showPw ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="密碼" />
