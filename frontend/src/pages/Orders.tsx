@@ -59,14 +59,13 @@ export default function Orders() {
           <Select className="w-36" value={status} onChange={onFilter(setStatus)} options={[{ value: ALL, label: '全部狀態' }, ...STATUSES.map(s => ({ value: s, label: s }))]} />
           {filtered && <button className={btnGhost} onClick={reset}>清除條件</button>}
         </div>
-        <Table head={['單號', '客戶', '業務', '建立日期', '合計', '狀態', '']}>
+        <Table head={['單號', '客戶', '業務', '建立日期', '合計', '狀態']}>
           {data?.items.map(o => (
             <tr key={o.id}>
-              <td className="px-2 py-2"><Link className="text-primary underline" to={`/orders/${o.id}`}>{o.order_no}</Link>{o.source === 'ai' && ' 🤖'}</td>
+              <td className="px-2 py-2"><Link className="text-primary underline" to={`/orders/${o.id}`}>{o.order_no}</Link>{o.source === 'ai' && <span className="ml-1.5 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">AI 建立</span>}</td>
               <td className="px-2">{o.customer_name}</td><td className="px-2">{o.sales_name}</td>
               <td className="px-2 whitespace-nowrap">{new Date(o.created_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })}</td>
               <td className="px-2">{money(o.total_amount)}</td><td className="px-2"><Badge s={o.status} /></td>
-              <td className="px-2 text-xs text-amber-700">{o.alerts.length > 0 && '⚠ 金屬漲跌'}</td>
             </tr>
           ))}
         </Table>

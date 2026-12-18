@@ -35,7 +35,7 @@ pip install -r requirements.txt
 python -m uvicorn app.main:app --port 8000
 ```
 - 第一次啟動會自動建立資料表、寫入展示資料(商品、客戶、三個帳號),並抓一次今日金屬價格。
-- 之後每天 09:00(台灣時間)自動更新價格。
+- 之後每天 09:00、12:00、17:00(台灣時間)自動更新價格。
 - API 文件:http://localhost:8000/docs
 
 ### 3. 前端(http://localhost:5173)

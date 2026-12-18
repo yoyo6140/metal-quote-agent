@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from .model import PricingSetting
 
 DEFAULT_SETTINGS = {
-    "alert_threshold": "0.03",
     "discount_tiers": json.dumps([[1, "0"], [100, "0.02"], [1000, "0.05"], [5000, "0.08"]]),
 }
 

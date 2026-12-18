@@ -8,7 +8,7 @@ import { btnGhost, btnPrimary, Card, Err, useLoad } from '../ui'
 export default function OrderNew() {
   const nav = useNavigate()
   const { data: products } = useLoad(() => api<any[]>('/api/products'))
-  const { data: customers } = useLoad(() => api<any[]>('/api/customers'))
+  const { data: customers } = useLoad(() => api<any[]>('/api/customers/options'))
   const [cust, setCust] = useState('')
   const [notify, setNotify] = useState(false)
   const [rows, setRows] = useState<{ product_id: string; qty: string }[]>([{ product_id: '', qty: '' }])
@@ -67,12 +67,14 @@ export default function OrderNew() {
             {pv.total_cost !== undefined && <span className="text-muted-foreground">總成本 {money(pv.total_cost)} · 毛利率 {pct(pv.total_margin)}</span>}
             <b>合計 {money(pv.total_amount)}</b>
           </div>
-          {pv.materials && <p className="text-right text-xs text-muted-foreground">原物料用量(不含損耗):{pv.materials.map((m: any) => `${m.name} ${grams(m.grams)}`).join('、')}</p>}
+          {pv.materials && <p className="text-right text-xs text-muted-foreground">原物料用量:{pv.materials.map((m: any) => `${m.name} ${grams(m.grams)}`).join('、')}</p>}
         </div>
       )}
       <Err msg={error} />
-      <div className="flex justify-end"><button className={btnPrimary} disabled={busy} onClick={submit}>計算並建立</button></div>
-      <p className="text-xs text-muted-foreground">建立後狀態為「待報價」。客戶確定要買時,再按「確認要買」送審。</p>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">建立後狀態為「待報價」。客戶確定要買時,再按「確認要買」送審。</p>
+        <button className={btnPrimary + ' shrink-0'} disabled={busy} onClick={submit}>建立</button>
+      </div>
     </Card>
   )
 }
