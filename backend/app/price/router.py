@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from ..common.clock import today_tw
 from ..common.db import get_db
 from ..common.deps import admin_only, current_user
-from ..setting.service import ALERT_THRESHOLD
 from ..user.model import User
 from .model import Material, MaterialPrice
 from .schema import ManualPrice, price_out
@@ -21,14 +20,11 @@ admin_router = APIRouter(prefix="/api/admin", tags=["admin-prices"], dependencie
 def today(db: Session = Depends(get_db), user: User = Depends(current_user)):
     prices = latest_prices(db)
     mats = list(db.scalars(select(Material).order_by(Material.id)))
-    thr = float(ALERT_THRESHOLD)
     out = []
     for m in mats:
         p = prices.get(m.id)
         if p:
-            d = price_out(p)
-            d["alert"] = d["change_pct"] is not None and abs(d["change_pct"]) > thr
-            out.append(d)
+            out.append(price_out(p))
     return out
 
 

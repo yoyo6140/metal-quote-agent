@@ -53,7 +53,7 @@ admin 擁有 manager 的全部權限。單據在待報價與待審核期間，�
 1. 每天 09:00 由 FastAPI 內建的 APScheduler 觸發。
 2. 金、銀、銅從免費 API 抓原始報價；鐵、鎢用模擬價格。
 3. 換算單位：先把即時價格換成每公克美元，再以 1：30 換成新台幣，即 原始價格 ÷ 每單位公克數 × 30 = NT$/g。
-4. 寫入價格歷史表，並和前一個價格日比較漲跌幅；任一金屬漲跌超過 3%，報價卡顯示提醒。
+4. 寫入價格歷史表，並和前一個價格日比較漲跌幅。
 5. 抓取失敗時沿用前一日價格，並標記「價格未更新」。
 6. admin 可在系統設定手動輸入任一金屬的當日價格（NT$/g），手動價格優先於自動價格，並標記來源為「手動」。
 
@@ -110,7 +110,6 @@ admin 擁有 manager 的全部權限。單據在待報價與待審核期間，�
 
 - 經理審核：業務確認客戶要買後送審（待報價 → 待審核）。待報價與待審核期間，業務可修改自己單據的單價與數量（改數量時系統依新數量重算建議單價）；manager 看得到成本與毛利率，也可修改（改價時畫面即時顯示新毛利率與總價），再核可（直接變成已下單）或拒絕（已拒絕，終點）。
 - 沒有讓價規則，也沒有毛利底線；價格要不要調整由 manager 判斷。
-- 漲跌提醒：報價用到的任一金屬當日漲跌超過 3%，報價卡顯示提醒。
 - 不設報價有效期，也沒有「報價過期」。
 - 進位：材料成本與總成本四捨五入到小數 4 位；單價四捨五入到小數 2 位；總價 = 四捨五入後單價 × 數量，再四捨五入到元。程式用 Decimal 的 ROUND\_HALF\_UP，避免浮點誤差。
 
@@ -187,7 +186,7 @@ AI 只做三件事：拆解業務的輸入、比對商品、整理回覆文字�
 | `products` | id, name, loss\_rate, processing\_fee, base\_margin, is\_active | 商品 |
 | `product_materials` | product\_id, material\_id, grams | 配料：1 件需要該金屬幾公克 |
 | `product_aliases` | product\_id, alias | 商品別名，供比對 |
-| `pricing_settings` | key, value | 折扣級距、漲跌門檻 |
+| `pricing_settings` | key, value | 折扣級距 |
 | `orders` | id, order\_no, sales\_id, customer\_id, notify\_customer, source（ai / manual）, raw\_input, price\_date, total\_amount, status（待報價 / 待審核 / 已下單 / 生產中 / 已完成 / 已拒絕 / 已取消）, reviewed\_by, reviewed\_at, reject\_reason, created\_at | 報價與訂單合一的單據主檔，含業務原始輸入 |
 | `order_items` | id, order\_id, product\_id, qty, material\_cost, total\_cost, base\_margin, volume\_discount, system\_unit\_price, final\_unit\_price, final\_margin, line\_total, price\_snapshot（JSON） | 單據明細；系統價與經理修改後價格分開存 |
 | `order_status_logs` | id, order\_id, from\_status, to\_status, changed\_by, note, changed\_at, email\_sent | 狀態切換紀錄 |
@@ -215,7 +214,7 @@ AI 只做三件事：拆解業務的輸入、比對商品、整理回覆文字�
 | POST | `/api/admin/prices/refresh` | 手動重抓價格 | admin |
 | PUT | `/api/admin/prices/{material}/{date}` | 手動輸入或修正當日價格 | admin |
 | CRUD | `/api/admin/products` | 商品、配料、別名維護 | admin |
-| GET/PUT | `/api/admin/settings` | 報價規則（折扣級距、漲跌門檻） | admin |
+| GET/PUT | `/api/admin/settings` | 報價規則（折扣級距） | admin |
 | CRUD | `/api/admin/users` | 新增、修改、停用、刪除使用者與設定角色 | admin |
 
 ## 開發階段

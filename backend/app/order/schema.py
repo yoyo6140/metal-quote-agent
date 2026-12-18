@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from ..common.deps import can_see_cost
 from ..user.model import User
 from .model import Order, OrderItem
-from .pricing import alert_materials, margin_of
+from .pricing import margin_of
 
 D = Decimal
 
@@ -68,12 +68,9 @@ def item_out(it: OrderItem, user: User) -> dict:
     return out
 
 
-def order_out(o: Order, user: User, threshold: Decimal = D("0.03"), detail: bool = True) -> dict:
-    alerts: dict[str, dict] = {}
+def order_out(o: Order, user: User, detail: bool = True) -> dict:
     stale = False
     for it in o.items:
-        for a in alert_materials(it.price_snapshot, threshold):
-            alerts[a["name"]] = a
         stale = stale or any(m.get("is_stale") for m in it.price_snapshot.get("materials", []))
     out = {
         "id": o.id, "order_no": o.order_no, "status": o.status, "source": o.source,
@@ -82,7 +79,7 @@ def order_out(o: Order, user: User, threshold: Decimal = D("0.03"), detail: bool
         "notify_customer": o.notify_customer, "price_date": o.price_date.isoformat(),
         "total_amount": f(o.total_amount), "created_at": o.created_at.isoformat() if o.created_at else None,
         "reviewed_at": o.reviewed_at.isoformat() if o.reviewed_at else None, "reject_reason": o.reject_reason,
-        "alerts": list(alerts.values()), "price_stale": stale,
+        "price_stale": stale,
     }
     if detail:
         out["raw_input"] = o.raw_input
