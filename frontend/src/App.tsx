@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { roleName } from './api'
 import { ConfirmProvider } from '@/components/confirm'
+import { ChatPanel, STUB_REPLY, type ChatMsg } from '@/components/ChatPanel'
 import { NotificationBell } from '@/components/NotificationBell'
 import { AuthProvider, useAuth } from './auth'
 import Admin from './pages/Admin'
@@ -16,13 +17,21 @@ import Prices from './pages/Prices'
 function Shell() {
   const { user, loading, logout } = useAuth()
   const [open, setOpen] = useState(false)
+  // 對話視窗:開關存在瀏覽器,訊息放在這一層,換頁不會消失
+  const [chatOpen, setChatOpen] = useState(() => localStorage.getItem('mqa_chat_open') === '1')
+  const [chat, setChat] = useState<ChatMsg[]>([])
+  const toggleChat = (v: boolean) => { setChatOpen(v); localStorage.setItem('mqa_chat_open', v ? '1' : '0') }
+  const sendChat = (text: string) => {
+    setChat(c => [...c, { role: 'user', text }])
+    setTimeout(() => setChat(c => [...c, { role: 'assistant', text: STUB_REPLY }]), 400)
+  }
   if (loading) return <p className="p-6">載入中…</p>
   if (!user) return <Navigate to="/login" replace />
   const links: [string, string][] = [['/overview', '總覽'], ['/orders', '報價與訂單'], ['/orders/new', '新增報價單'], ['/customers', '客戶'], ['/prices', '金屬價格']]
   if (user.role === 'admin' || user.role === 'manager') links.push(['/admin', '系統管理'])
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-10 border-b-2 border-gold bg-primary text-primary-foreground shadow-sm">
+    <div className="flex h-screen flex-col bg-background text-foreground">
+      <header className="relative z-10 shrink-0 border-b-2 border-gold bg-primary text-primary-foreground shadow-sm">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
           <span className="flex items-center gap-2 font-bold tracking-wide">
             <span className="inline-block size-3 rotate-45 rounded-[2px] bg-gold" />金屬報價系統
@@ -37,9 +46,16 @@ function Shell() {
             <span className="text-sm text-primary-foreground/70">{user.name}({roleName[user.role]})</span>
             <button className="rounded-md border border-white/30 px-3 py-1 text-sm hover:bg-white/10" onClick={logout}>登出</button>
           </nav>
+          <button aria-label={chatOpen ? '隱藏對話視窗' : '顯示對話視窗'} title="AI 報價助理"
+            className={`cursor-pointer rounded-md p-1.5 hover:bg-white/10 ${chatOpen ? 'bg-white/15 text-gold' : ''}`} onClick={() => toggleChat(!chatOpen)}>
+            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+          </button>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl p-4">
+      <div className="flex min-h-0 flex-1">
+      <main className="min-w-0 flex-1 overflow-y-auto p-4"><div className="mx-auto max-w-6xl">
         <Routes>
           <Route path="/overview" element={<Overview />} />
           <Route path="/orders" element={<Orders />} />
@@ -50,7 +66,9 @@ function Shell() {
           <Route path="/admin" element={user.role !== 'sales' ? <Admin /> : <Navigate to="/orders" />} />
           <Route path="*" element={<Navigate to="/overview" />} />
         </Routes>
-      </main>
+      </div></main>
+      {chatOpen && <ChatPanel messages={chat} onSend={sendChat} onClose={() => toggleChat(false)} />}
+      </div>
     </div>
   )
 }

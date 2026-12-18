@@ -3,7 +3,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from .db import get_db
-from .models import User
+from ..user.model import User
 from .security import decode_token
 
 bearer = HTTPBearer(auto_error=False)
