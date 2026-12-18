@@ -7,7 +7,7 @@ import { useAuth } from '../auth'
 import { Badge, btnGhost, btnPrimary, Card, Err, Table, useLoad } from '../ui'
 
 const PAGE_SIZE = 12
-const STATUSES = ['待報價', '待審核', '已下單', '生產中', '已出貨', '已交付', '已拒絕', '已取消']
+const STATUSES = ['待報價', '待審核', '已下單', '生產中', '已出貨', '已拒絕', '已取消']
 const ALL = 'all'
 
 export default function Orders() {

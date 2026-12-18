@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { roleName } from './api'
 import { ConfirmProvider } from '@/components/confirm'
+import { NotificationBell } from '@/components/NotificationBell'
 import { AuthProvider, useAuth } from './auth'
 import Admin from './pages/Admin'
 import Customers from './pages/Customers'
@@ -18,7 +19,7 @@ function Shell() {
   if (loading) return <p className="p-6">載入中…</p>
   if (!user) return <Navigate to="/login" replace />
   const links: [string, string][] = [['/overview', '總覽'], ['/orders', '報價與訂單'], ['/orders/new', '新增報價單'], ['/customers', '客戶'], ['/prices', '金屬價格']]
-  if (user.role === 'admin') links.push(['/admin', '系統管理'])
+  if (user.role === 'admin' || user.role === 'manager') links.push(['/admin', '系統管理'])
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-10 border-b-2 border-gold bg-primary text-primary-foreground shadow-sm">
@@ -32,7 +33,8 @@ function Shell() {
               <NavLink key={to} to={to} end onClick={() => setOpen(false)}
                 className={({ isActive }) => `rounded-md px-2.5 py-1 text-sm transition-colors ${isActive ? 'bg-white/15 font-medium text-gold' : 'text-primary-foreground/80 hover:bg-white/10 hover:text-primary-foreground'}`}>{label}</NavLink>
             ))}
-            <span className="text-sm text-primary-foreground/70 md:ml-auto md:pl-4">{user.name}({roleName[user.role]})</span>
+            <div className="md:ml-auto"><NotificationBell /></div>
+            <span className="text-sm text-primary-foreground/70">{user.name}({roleName[user.role]})</span>
             <button className="rounded-md border border-white/30 px-3 py-1 text-sm hover:bg-white/10" onClick={logout}>登出</button>
           </nav>
         </div>
@@ -45,7 +47,7 @@ function Shell() {
           <Route path="/orders/:id" element={<OrderDetail />} />
           <Route path="/customers" element={<Customers />} />
           <Route path="/prices" element={<Prices />} />
-          <Route path="/admin" element={user.role === 'admin' ? <Admin /> : <Navigate to="/orders" />} />
+          <Route path="/admin" element={user.role !== 'sales' ? <Admin /> : <Navigate to="/orders" />} />
           <Route path="*" element={<Navigate to="/overview" />} />
         </Routes>
       </main>

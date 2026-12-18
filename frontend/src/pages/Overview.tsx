@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, money } from '../api'
+import { markRead, NOTIF_EVENT } from '@/components/NotificationBell'
 import { Badge, btnGhost, Card, Err, Table, useLoad } from '../ui'
 
 const PAGE_SIZE = 10
-// 卡片顯示名稱 → 後端狀態(「已完成」即流程最後一站的「已交付」)
-const CARDS: [string, string][] = [['待審核', '待審核'], ['已下單', '已下單'], ['生產中', '生產中'], ['已出貨', '已出貨'], ['已完成', '已交付']]
+const CARDS = ['待審核', '已下單', '生產中', '已出貨']
 
 const fmtTime = (s: string | null) => (s ? new Date(s).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }).slice(0, 16) : '')
 
@@ -22,8 +22,10 @@ function Stat({ label, value, hint }: { label: string; value: string | number; h
 export default function Overview() {
   const [page, setPage] = useState(1)
   const { data: ov, error } = useLoad(() => api<{ month: string; month_orders: number; month_amount: number; status_counts: Record<string, number> }>('/api/overview'))
-  const { data: nt, error: ntError } = useLoad(() => api<{ items: any[]; total: number }>(`/api/overview/notifications?page=${page}&page_size=${PAGE_SIZE}`), [page])
+  const { data: nt, error: ntError, reload } = useLoad(() => api<{ items: any[]; total: number }>(`/api/overview/notifications?page=${page}&page_size=${PAGE_SIZE}`), [page])
   const total = nt?.total ?? 0
+  const read = (n: any) => { if (!n.is_read) markRead(n.id).catch(() => {}) }
+  useEffect(() => { window.addEventListener(NOTIF_EVENT, reload); return () => window.removeEventListener(NOTIF_EVENT, reload) }, [reload])
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
@@ -33,16 +35,17 @@ export default function Overview() {
         <Stat label={`${ov?.month ?? '當月'} 訂單數`} value={ov?.month_orders ?? '-'} hint="已核可下單以後的單據" />
         <Stat label={`${ov?.month ?? '當月'} 訂單總金額`} value={ov ? money(ov.month_amount) : '-'} />
       </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        {CARDS.map(([label, status]) => (
-          <Stat key={label} label={label} value={ov?.status_counts[status] ?? '-'} hint="張" />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {CARDS.map(s => (
+          <Stat key={s} label={s} value={ov?.status_counts[s] ?? '-'} hint="張" />
         ))}
       </div>
       <Card>
         <h2 className="mb-3 font-bold">通知一覽</h2>
-        <Table head={['時間', '單號', '客戶', '狀態變更', '操作者', '備註', '郵件']}>
+        <Table head={['', '時間', '單號', '客戶', '狀態變更', '操作者', '備註', '郵件']}>
           {nt?.items.map(n => (
-            <tr key={n.id}>
+            <tr key={n.id} className={n.is_read ? '' : 'cursor-pointer bg-red-50/40 font-medium'} onClick={() => read(n)}>
+              <td className="w-4 pl-3">{!n.is_read && <span aria-label="未讀" className="block size-2 rounded-full bg-red-500" />}</td>
               <td className="px-2 py-2 whitespace-nowrap">{fmtTime(n.changed_at)}</td>
               <td className="px-2"><Link className="text-primary underline" to={`/orders/${n.order_id}`}>{n.order_no}</Link></td>
               <td className="px-2">{n.customer_name}</td>

@@ -23,4 +23,6 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
 export const money = (n: number) => 'NT$' + Math.round(n).toLocaleString()
 export const price = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export const pct = (n: number | null | undefined, d = 1) => (n == null ? '-' : (n * 100).toFixed(d) + '%')
+// 每個角色能新增、編輯、刪除的對象角色(與後端 routers/users.py 的 MANAGEABLE 一致)
+export const manageable: Partial<Record<Role, Role[]>> = { admin: ['manager', 'sales'], manager: ['sales'] }
 export const roleName: Record<Role, string> = { admin: '主管', manager: '經理', sales: '業務' }

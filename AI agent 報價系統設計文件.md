@@ -26,7 +26,7 @@ Dec 16, 2026 · @yoyosan
 | 修改單價與數量（限待報價、待審核） | ✓（自己的單） | ✓ | ✓ |
 | 核可或拒絕（待審核） | ✗ | ✓ | ✓ |
 | 確認要買（待報價 → 待審核） | ✓（自己的單） | ✓ | ✓ |
-| 切換狀態（生產中、已出貨、已交付、取消） | ✓（自己的單） | ✓ | ✓ |
+| 切換狀態（生產中、已出貨、取消） | ✓（自己的單） | ✓ | ✓ |
 | 看報價與訂單紀錄 | 只看自己的 | 全部 | 全部 |
 | 新增、修改客戶資料 | ✓ | ✓ | ✓ |
 | 看今日原物料價格與漲跌 | ✓ | ✓ | ✓ |
@@ -160,7 +160,7 @@ AI 只做三件事：拆解業務的輸入、比對商品、整理回覆文字�
 
 報價與訂單是同一張單：新增報價單就是新增訂單，只是狀態從「待報價」開始。流程刻意保持簡單：新增時鎖價、經理審核、不收訂金、不排交期，狀態全部手動切換，每次切換寄一封 Email。
 
-- 狀態流程：待報價 → 待審核 → 已下單 → 生產中 → 已出貨 → 已交付；另有「已拒絕」「已取消」兩個終點。
+- 狀態流程：待報價 → 待審核 → 已下單 → 生產中 → 已出貨；另有「已拒絕」「已取消」兩個終點。
 - 業務確定客戶要買時，手動按「確認要買」，單據從待報價變成待審核，Email 通知所有 manager。
 - 經理核可即下單（待審核 → 已下單），價格與數量從此固定；拒絕需填原因，變成「已拒絕」，是終點，不能再動，業務需重新新增。
 - 鎖價：新增當下的金屬單價、成本、毛利率全部寫進明細，之後價格變動不影響這張單。
@@ -188,7 +188,7 @@ AI 只做三件事：拆解業務的輸入、比對商品、整理回覆文字�
 | `product_materials` | product\_id, material\_id, grams | 配料：1 件需要該金屬幾公克 |
 | `product_aliases` | product\_id, alias | 商品別名，供比對 |
 | `pricing_settings` | key, value | 折扣級距、漲跌門檻 |
-| `orders` | id, order\_no, sales\_id, customer\_id, notify\_customer, source（ai / manual）, raw\_input, price\_date, total\_amount, status（待報價 / 待審核 / 已下單 / 生產中 / 已出貨 / 已交付 / 已拒絕 / 已取消）, reviewed\_by, reviewed\_at, reject\_reason, created\_at | 報價與訂單合一的單據主檔，含業務原始輸入 |
+| `orders` | id, order\_no, sales\_id, customer\_id, notify\_customer, source（ai / manual）, raw\_input, price\_date, total\_amount, status（待報價 / 待審核 / 已下單 / 生產中 / 已出貨 / 已拒絕 / 已取消）, reviewed\_by, reviewed\_at, reject\_reason, created\_at | 報價與訂單合一的單據主檔，含業務原始輸入 |
 | `order_items` | id, order\_id, product\_id, qty, material\_cost, total\_cost, base\_margin, volume\_discount, system\_unit\_price, final\_unit\_price, final\_margin, line\_total, price\_snapshot（JSON） | 單據明細；系統價與經理修改後價格分開存 |
 | `order_status_logs` | id, order\_id, from\_status, to\_status, changed\_by, note, changed\_at, email\_sent | 狀態切換紀錄 |
 
@@ -209,7 +209,7 @@ AI 只做三件事：拆解業務的輸入、比對商品、整理回覆文字�
 | GET/POST/PUT | `/api/customers` | 客戶列表、新增、修改 | 全部 |
 | GET | `/api/orders?q=&status=&date_from=&date_to=&page=` 、 `/api/orders/{id}` | 單據列表（每頁 12 筆，可依單號、客戶、業務、商品搜尋，可依建立日期區間與狀態篩選）與明細（含狀態紀錄） | sales 限自己的 |
 | GET | `/api/orders?status=待審核` | 經理的待審核清單 | manager, admin |
-| PATCH | `/api/orders/{id}/status` | 核可後切換狀態（已下單 → 生產中 → 已出貨 → 已交付；已出貨前可取消）並寄 Email | sales 限自己的 |
+| PATCH | `/api/orders/{id}/status` | 核可後切換狀態（已下單 → 生產中 → 已出貨；已出貨前可取消）並寄 Email | sales 限自己的 |
 | GET | `/api/prices/today` | 今日五種金屬價格與漲跌 | 全部 |
 | GET | `/api/prices/history?material=&days=` | 價格歷史資料（目前畫面暫不顯示走勢圖） | 全部 |
 | POST | `/api/admin/prices/refresh` | 手動重抓價格 | admin |
@@ -224,7 +224,7 @@ AI 只做三件事：拆解業務的輸入、比對商品、整理回覆文字�
 
 | 階段 | 內容 | 完成條件 |
 | --- | --- | --- |
-| 第一階段：手動流程 | 登入與三種角色、使用者管理；商品與配料、客戶主檔；每日 09:00 抓價與 admin 手動輸入價格；「新增報價單」表單自動計算售價（待報價）；確認要買送審；待報價、待審核期間改價改量；核可（下單）或拒絕；切換狀態、Email 通知 | 一張單據能全程手動從「待報價」走到「已交付」，金額與計算範例一致 |
+| 第一階段：手動流程 | 登入與三種角色、使用者管理；商品與配料、客戶主檔；每日 09:00 抓價與 admin 手動輸入價格；「新增報價單」表單自動計算售價（待報價）；確認要買送審；待報價、待審核期間改價改量；核可（下單）或拒絕；切換狀態、Email 通知 | 一張單據能全程手動從「待報價」走到「已出貨」，金額與計算範例一致 |
 | 第二階段：AI agent 自動報價 | 手機聊天介面；Claude 拆解「支架 500、端子 3000」；商品模糊比對與候選點選；聊天中的報價卡；回答今日金屬價格 | 業務用一句話建立的單據，與手動表單建立的結果完全相同 |
 
 第一階段就包含每日自動抓價，因為報價計算需要當日價格；「AI agent 自動報價」則全部放在第二階段。

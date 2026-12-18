@@ -1,6 +1,6 @@
 """報價與訂單合一。
 
-狀態流程:待報價 → 待審核 → 已下單 → 生產中 → 已出貨 → 已交付
+狀態流程:待報價 → 待審核 → 已下單 → 生產中 → 已出貨
 - 待報價、待審核:業務與經理都可修改單價與數量;核可(已下單)後鎖定。
 - 待審核 → 已下單(核可)或已拒絕(終點)。
 - 已下單、生產中可取消;已出貨後不可取消。
@@ -31,7 +31,6 @@ EDITABLE = ("待報價", "待審核")
 TRANSITIONS = {
     "已下單": ["生產中", "已取消"],
     "生產中": ["已出貨", "已取消"],
-    "已出貨": ["已交付"],
 }
 
 
@@ -244,7 +243,7 @@ class StatusIn(BaseModel):
 
 @router.patch("/{oid}/status")
 def change_status(oid: int, body: StatusIn, bg: BackgroundTasks, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    """核可後的狀態手動切換(已下單 → 生產中 → 已出貨 → 已交付,已出貨前可取消)。"""
+    """核可後的狀態手動切換(已下單 → 生產中 → 已出貨,已出貨前可取消)。"""
     o = load_order(db, oid, user)
     if body.status not in next_statuses(o):
         raise HTTPException(409, f"不能從「{o.status}」切換到「{body.status}」")

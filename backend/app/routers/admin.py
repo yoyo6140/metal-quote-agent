@@ -10,9 +10,8 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..deps import admin_only
-from ..models import Material, PricingSetting, Product, ProductAlias, ProductMaterial, User
-from ..security import hash_password
-from ..serializers import product_out, user_out
+from ..models import Material, PricingSetting, Product, ProductAlias, ProductMaterial
+from ..serializers import product_out
 from ..services import pricing
 from ..services.prices import refresh_prices, set_manual_price
 from .prices import price_out
@@ -138,66 +137,3 @@ def put_settings(body: SettingsIn, db: Session = Depends(get_db)):
             db.add(PricingSetting(key=k, value=v))
     db.commit()
     return get_settings(db)
-
-
-# ---- 使用者 ----
-class UserIn(BaseModel):
-    name: str = Field(min_length=1)
-    username: str = Field(min_length=2, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
-    email: str | None = None
-    role: str = Field(pattern="^(admin|manager|sales)$")
-    is_active: bool = True
-    password: str | None = Field(default=None, min_length=6)
-
-
-@router.get("/users")
-def list_users(db: Session = Depends(get_db)):
-    return [user_out(u) for u in db.scalars(select(User).order_by(User.id))]
-
-
-@router.post("/users")
-def create_user(body: UserIn, db: Session = Depends(get_db)):
-    if not body.password:
-        raise HTTPException(422, "新增使用者需要密碼")
-    u = User(name=body.name, username=body.username, email=(body.email or '').strip() or None, role=body.role, is_active=body.is_active, password_hash=hash_password(body.password))
-    db.add(u)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(409, "帳號或信箱已被使用")
-    return user_out(u)
-
-
-@router.put("/users/{uid}")
-def update_user(uid: int, body: UserIn, me: User = Depends(admin_only), db: Session = Depends(get_db)):
-    u = db.get(User, uid)
-    if not u:
-        raise HTTPException(404, "找不到使用者")
-    if u.role == "admin" and (body.role != "admin" or not body.is_active):
-        raise HTTPException(409, "不能停用自己或降低自己的角色" if u.id == me.id else "不能停用或降級其他管理員")
-    u.name, u.username, u.email, u.role, u.is_active = body.name, body.username, (body.email or '').strip() or None, body.role, body.is_active
-    if body.password:
-        u.password_hash = hash_password(body.password)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(409, "帳號或信箱已被使用")
-    return user_out(u)
-
-
-@router.delete("/users/{uid}")
-def delete_user(uid: int, me: User = Depends(admin_only), db: Session = Depends(get_db)):
-    u = db.get(User, uid)
-    if not u:
-        raise HTTPException(404, "找不到使用者")
-    if u.id == me.id:
-        raise HTTPException(409, "不能刪除自己")
-    try:
-        db.delete(u)
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(409, "此使用者已有報價或訂單紀錄,無法刪除,請改為停用")
-    return {"ok": True}
