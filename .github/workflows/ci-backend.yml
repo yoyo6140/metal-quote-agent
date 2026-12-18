@@ -81,9 +81,9 @@ jobs:
           ADMIN=$(login admin)
           SALES=$(login sales)
 
-          # 展示資料:5 項商品、3 個帳號
-          test "$(curl -sf localhost:8000/api/products -H "Authorization: Bearer $SALES" | python -c 'import sys,json; print(len(json.load(sys.stdin)))')" = "5"
-          test "$(curl -sf localhost:8000/api/admin/users -H "Authorization: Bearer $ADMIN" | python -c 'import sys,json; print(len(json.load(sys.stdin)))')" = "3"
+          # 展示資料:10 項商品、6 個帳號
+          test "$(curl -sf localhost:8000/api/products -H "Authorization: Bearer $SALES" | python -c 'import sys,json; print(len(json.load(sys.stdin)))')" = "10"
+          test "$(curl -sf localhost:8000/api/admin/users -H "Authorization: Bearer $ADMIN" | python -c 'import sys,json; print(len(json.load(sys.stdin)))')" = "6"
 
           # 權限:業務不能進管理 API、列表回傳分頁格式
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/api/admin/users -H "Authorization: Bearer $SALES")" = "403"
