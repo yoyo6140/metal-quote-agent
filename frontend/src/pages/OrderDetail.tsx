@@ -109,7 +109,7 @@ export default function OrderDetail() {
           {canReview && <span className="text-sm text-muted-foreground">總成本 {money(pv?.total_cost ?? o.total_cost)} · 毛利率 {pct(pv?.total_margin ?? o.total_margin)}</span>}
           <b>合計 {money(pv?.total_amount ?? o.total_amount)}</b>
         </div>
-        {canReview && pv?.materials && <p className="mt-1 text-right text-xs text-muted-foreground">原物料用量(不含損耗):{pv.materials.map((m: any) => `${m.name} ${grams(m.grams)}`).join('、')}</p>}
+        {canReview && pv?.materials && <p className="mt-1 text-right text-xs text-muted-foreground">原物料用量:{pv.materials.map((m: any) => `${m.name} ${grams(m.grams)}`).join('、')}</p>}
       </Card>
       <Err msg={err} />
 

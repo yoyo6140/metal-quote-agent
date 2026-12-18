@@ -26,7 +26,7 @@ def search_products(q: str = "", db: Session = Depends(get_db), user: User = Dep
 def apply_product(db: Session, p: Product, b: ProductIn) -> None:
     if len({m.material_id for m in b.materials}) != len(b.materials):
         raise HTTPException(422, "配料金屬不可重複")
-    for k in ("name", "loss_rate", "processing_fee", "base_margin", "is_active"):
+    for k in ("name", "processing_fee", "base_margin", "is_active"):
         setattr(p, k, getattr(b, k))
     p.materials.clear()
     p.aliases.clear()

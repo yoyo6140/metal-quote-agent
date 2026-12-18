@@ -42,7 +42,7 @@ def price_item(product: Product, qty: int, prices: dict[int, MaterialPrice], set
                 "is_stale": p.is_stale,
             }
         )
-    material_cost = q(material_sum * (1 + product.loss_rate), "0.0001")
+    material_cost = q(material_sum, "0.0001")
     total_cost = q(material_cost + product.processing_fee, "0.0001")
     discount = volume_discount(qty, settings)
     margin = product.base_margin - discount
@@ -53,7 +53,7 @@ def price_item(product: Product, qty: int, prices: dict[int, MaterialPrice], set
         "base_margin": product.base_margin,
         "volume_discount": discount,
         "system_unit_price": unit,
-        "price_snapshot": {"materials": snapshot, "processing_fee": str(product.processing_fee), "loss_rate": str(product.loss_rate)},
+        "price_snapshot": {"materials": snapshot, "processing_fee": str(product.processing_fee)},
     }
 
 

@@ -12,7 +12,7 @@ D = Decimal
 
 class ItemIn(BaseModel):
     product_id: int
-    qty: int = Field(gt=0)
+    qty: int = Field(gt=0, le=1_000_000)
 
 
 class OrderIn(BaseModel):
@@ -29,7 +29,7 @@ class PreviewIn(BaseModel):
 
 class EditPreviewItem(BaseModel):
     item_id: int
-    qty: int | None = Field(default=None, gt=0)
+    qty: int | None = Field(default=None, gt=0, le=1_000_000)
     unit_price: Decimal | None = Field(default=None, gt=0)
 
 
@@ -38,7 +38,7 @@ class EditPreviewIn(BaseModel):
 
 
 class ItemPatch(BaseModel):
-    qty: int | None = Field(default=None, gt=0)
+    qty: int | None = Field(default=None, gt=0, le=1_000_000)
     unit_price: Decimal | None = Field(default=None, gt=0)
 
 

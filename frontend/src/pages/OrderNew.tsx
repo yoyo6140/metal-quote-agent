@@ -67,7 +67,7 @@ export default function OrderNew() {
             {pv.total_cost !== undefined && <span className="text-muted-foreground">總成本 {money(pv.total_cost)} · 毛利率 {pct(pv.total_margin)}</span>}
             <b>合計 {money(pv.total_amount)}</b>
           </div>
-          {pv.materials && <p className="text-right text-xs text-muted-foreground">原物料用量(不含損耗):{pv.materials.map((m: any) => `${m.name} ${grams(m.grams)}`).join('、')}</p>}
+          {pv.materials && <p className="text-right text-xs text-muted-foreground">原物料用量:{pv.materials.map((m: any) => `${m.name} ${grams(m.grams)}`).join('、')}</p>}
         </div>
       )}
       <Err msg={error} />

@@ -30,9 +30,9 @@ from .user.model import User
 
 
 def add_products(db: Session, rows, mats: dict[str, Material]) -> None:
-    for name, grams, loss, fee, margin, aliases in rows:
-        p = Product(name=name, loss_rate=D(loss), processing_fee=D(fee), base_margin=D(margin))
-        p.materials = [ProductMaterial(material_id=mats[c].id, grams=D(g)) for c, g in grams.items()]
+    for name, grams, fee, margin, aliases in rows:
+        p = Product(name=name, processing_fee=D(fee), base_margin=D(margin))
+        p.materials = [ProductMaterial(material_id=mats[c].id, grams=g) for c, g in grams.items()]
         p.aliases = [ProductAlias(alias=a) for a in aliases]
         db.add(p)
 
