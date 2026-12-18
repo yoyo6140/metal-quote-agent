@@ -1,27 +1,15 @@
 """報價計算引擎:所有金額只在這裡算,一律 Decimal + ROUND_HALF_UP。"""
 import json
-from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
-from ..models import MaterialPrice, PricingSetting, Product
+from ..price.model import MaterialPrice
+from ..product.model import Product
 
 D = Decimal
-DEFAULT_SETTINGS = {
-    "alert_threshold": "0.03",
-    "discount_tiers": json.dumps([[1, "0"], [100, "0.02"], [1000, "0.05"], [5000, "0.08"]]),
-}
 
 
 def q(x: Decimal, places: str) -> Decimal:
     return x.quantize(D(places), rounding=ROUND_HALF_UP)
-
-
-def get_settings(db: Session) -> dict[str, str]:
-    rows = {r.key: r.value for r in db.scalars(select(PricingSetting))}
-    return {**DEFAULT_SETTINGS, **rows}
 
 
 def volume_discount(qty: int, settings: dict[str, str]) -> Decimal:
@@ -31,17 +19,6 @@ def volume_discount(qty: int, settings: dict[str, str]) -> Decimal:
         if qty >= min_qty:
             disc = d
     return disc
-
-
-def latest_prices(db: Session, on: date | None = None) -> dict[int, MaterialPrice]:
-    """每種金屬取不晚於 on 的最新一筆價格。"""
-    stmt = select(MaterialPrice).order_by(MaterialPrice.material_id, MaterialPrice.price_date.desc())
-    if on:
-        stmt = stmt.where(MaterialPrice.price_date <= on)
-    out: dict[int, MaterialPrice] = {}
-    for p in db.scalars(stmt):
-        out.setdefault(p.material_id, p)
-    return out
 
 
 def price_item(product: Product, qty: int, prices: dict[int, MaterialPrice], settings: dict[str, str]) -> dict:

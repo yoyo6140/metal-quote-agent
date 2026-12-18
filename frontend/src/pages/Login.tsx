@@ -19,7 +19,15 @@ export default function Login() {
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
       <Card className="w-full max-w-sm space-y-3 border-t-4 border-gold shadow-md">
         <h1 className="flex items-center gap-2 text-lg font-bold text-primary"><span className="inline-block size-3 rotate-45 rounded-[2px] bg-gold" />金屬報價系統</h1>
-        <form className="space-y-3" onSubmit={async e => { e.preventDefault(); try { await login(username, password); nav('/overview') } catch (x: any) { setError(x.message) } }}>
+        <form className="space-y-3" onSubmit={async e => {
+          e.preventDefault()
+          if (!username.trim()) return setError('請輸入帳號')
+          if (!password) return setError('請輸入密碼')
+          if (username.trim().length < 4 || username.trim().length > 12) return setError('帳號長度需為 4~12 個字')
+          if (password.length < 4 || password.length > 12) return setError('密碼長度需為 4~12 個字')
+          setError('')
+          try { await login(username.trim(), password); nav('/overview') } catch (x: any) { setError(x.message) }
+        }}>
           <Input value={username} onChange={e => setUsername(e.target.value)} placeholder="帳號" />
           <div className="relative">
             <Input className="pr-9" type={showPw ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="密碼" />

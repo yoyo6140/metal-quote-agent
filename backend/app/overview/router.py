@@ -7,16 +7,18 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..config import settings
-from ..db import get_db
-from ..deps import current_user
-from ..models import NotificationRead, Order, OrderStatusLog, User
-from ..services.clock import today_tw
+from ..common.clock import today_tw
+from ..common.config import settings
+from ..common.db import get_db
+from ..common.deps import current_user
+from ..order.model import Order, OrderStatusLog
+from ..user.model import User
+from .model import NotificationRead
 
 router = APIRouter(prefix="/api/overview", tags=["overview"])
 
-CARD_STATUSES = ["待審核", "已下單", "生產中", "已出貨"]
-ORDERED = ["已下單", "生產中", "已出貨"]  # 已成立的訂單(核可之後)
+CARD_STATUSES = ["待審核", "已下單", "生產中", "已完成"]
+ORDERED = ["已下單", "生產中", "已完成"]  # 已成立的訂單(核可之後)
 
 
 def scope(user: User) -> list:
@@ -76,7 +78,8 @@ def notifications(page: int = Query(1, ge=1), page_size: int = Query(10, ge=1, l
     read_ids = set(db.scalars(select(NotificationRead.log_id).where(
         NotificationRead.user_id == user.id, NotificationRead.log_id.in_([lg.id for lg, _ in rows]))))
     names = user_names(db, rows)
-    return {"total": total, "page": page, "page_size": page_size,
+    unread_count = db.scalar(select(func.count()).select_from(stmt.where(*unread_cond(user)).subquery())) or 0
+    return {"total": total, "unread": unread_count, "page": page, "page_size": page_size,
             "items": [log_out(lg, o, names, lg.id in read_ids or lg.changed_by == user.id) for lg, o in rows]}
 
 
@@ -88,6 +91,15 @@ def unread(limit: int = Query(5, ge=1, le=20), db: Session = Depends(get_db), us
     rows = db.execute(stmt.order_by(OrderStatusLog.id.desc()).limit(limit)).all()
     names = user_names(db, rows)
     return {"count": count, "items": [log_out(lg, o, names, False) for lg, o in rows]}
+
+
+@router.post("/notifications/read-all")
+def mark_all_read(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """全部已讀:把自己看得到的所有未讀通知標為已讀。"""
+    ids = db.scalars(select(OrderStatusLog.id).join(Order, Order.id == OrderStatusLog.order_id).where(*scope(user), *unread_cond(user)))
+    db.add_all(NotificationRead(user_id=user.id, log_id=i) for i in list(ids))
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/notifications/{log_id}/read")

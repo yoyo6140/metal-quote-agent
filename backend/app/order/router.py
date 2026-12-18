@@ -1,27 +1,31 @@
 """報價與訂單合一。
 
-狀態流程:待報價 → 待審核 → 已下單 → 生產中 → 已出貨
+狀態流程:待報價 → 待審核 → 已下單 → 生產中 → 已完成
 - 待報價、待審核:業務與經理都可修改單價與數量;核可(已下單)後鎖定。
 - 待審核 → 已下單(核可)或已拒絕(終點)。
-- 已下單、生產中可取消;已出貨後不可取消。
+- 已下單、生產中可取消;已完成後不可取消。
 """
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from decimal import Decimal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..config import settings as app_settings
-from ..db import get_db
-from ..deps import current_user, manager_up
-from ..models import Customer, Order, OrderItem, OrderStatusLog, Product, User
-from ..serializers import order_out
-from ..services import pricing
-from ..services.clock import today_tw
-from ..services.notify import bg_send, manager_emails
+from ..common.clock import today_tw
+from ..common.config import settings as app_settings
+from ..common.db import get_db
+from ..common.deps import can_see_cost, current_user, manager_up
+from ..customer.model import Customer
+from ..price.service import latest_prices
+from ..product.model import Product
+from ..setting.service import get_settings
+from ..user.model import User
+from .model import Order, OrderItem, OrderStatusLog
+from .notify import bg_send, manager_emails
+from .schema import EditPreviewIn, ItemPatch, OrderIn, PreviewIn, RejectIn, StatusIn, order_out
+from .service import build_item, edit_item, summarize
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 D = Decimal
@@ -30,7 +34,7 @@ EDITABLE = ("待報價", "待審核")
 # 核可之後由 PATCH /status 手動切換
 TRANSITIONS = {
     "已下單": ["生產中", "已取消"],
-    "生產中": ["已出貨", "已取消"],
+    "生產中": ["已完成", "已取消"],
 }
 
 
@@ -46,12 +50,12 @@ def load_order(db: Session, oid: int, user: User) -> Order:
 
 
 def threshold(db: Session) -> Decimal:
-    return D(pricing.get_settings(db)["alert_threshold"])
+    return D(get_settings(db)["alert_threshold"])
 
 
 def out(db: Session, o: Order, user: User) -> dict:
     d = order_out(o, user, threshold(db))
-    d["next_statuses"] = next_statuses(o)
+    d["next_statuses"] = next_statuses(o) if user.role != "sales" else []  # 已下單之後只有經理、主管能推進
     return d
 
 
@@ -68,17 +72,25 @@ def recipients(db: Session, o: Order, with_customer: bool = True) -> list[str]:
     return to
 
 
-class ItemIn(BaseModel):
-    product_id: int
-    qty: int = Field(gt=0)
-
-
-class OrderIn(BaseModel):
-    customer_id: int
-    notify_customer: bool = False
-    items: list[ItemIn] = Field(min_length=1)
-    source: str = "manual"
-    raw_input: str | None = None
+@router.post("/preview")
+def preview_new(body: PreviewIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """新增表單的即時試算(不寫入):每列售價、數量折扣,以及(經理/主管)成本、毛利與原物料用量。"""
+    st = get_settings(db)
+    prices = latest_prices(db, today_tw())
+    if not prices:
+        raise HTTPException(409, "尚無金屬價格,請先更新價格")
+    rows = []
+    for i, it in enumerate(body.items):
+        prod = db.get(Product, it.product_id)
+        if not prod or not prod.is_active:
+            raise HTTPException(404, f"商品 {it.product_id} 不存在或已停用")
+        try:
+            f = build_item(prod, it.qty, prices, st)
+        except ValueError as e:
+            raise HTTPException(409, str(e))
+        rows.append({**f, "key": i, "product_name": prod.name, "qty": it.qty,
+                     "materials": [{"code": m["code"], "name": m["name"], "grams": m["grams"]} for m in f["price_snapshot"]["materials"]]})
+    return summarize(rows, can_see_cost(user))
 
 
 @router.post("")
@@ -87,8 +99,8 @@ def create_order(body: OrderIn, db: Session = Depends(get_db), user: User = Depe
     cust = db.get(Customer, body.customer_id)
     if not cust:
         raise HTTPException(404, "找不到客戶")
-    st = pricing.get_settings(db)
-    prices = pricing.latest_prices(db, today_tw())
+    st = get_settings(db)
+    prices = latest_prices(db, today_tw())
     if not prices:
         raise HTTPException(409, "尚無金屬價格,請先更新價格")
     o = Order(order_no="TMP", sales_id=user.id, customer_id=cust.id, source=body.source, raw_input=body.raw_input,
@@ -100,14 +112,11 @@ def create_order(body: OrderIn, db: Session = Depends(get_db), user: User = Depe
         if not prod or not prod.is_active:
             raise HTTPException(404, f"商品 {it.product_id} 不存在或已停用")
         try:
-            calc = pricing.price_item(prod, it.qty, prices, st)
+            fields = build_item(prod, it.qty, prices, st)
         except ValueError as e:
             raise HTTPException(409, str(e))
-        unit = calc["system_unit_price"]
-        lt = pricing.line_total(unit, it.qty)
-        total += lt
-        o.items.append(OrderItem(product_id=prod.id, qty=it.qty, final_unit_price=unit,
-                                 final_margin=pricing.margin_of(unit, calc["total_cost"]), line_total=lt, **calc))
+        total += fields["line_total"]
+        o.items.append(OrderItem(product_id=prod.id, qty=it.qty, **fields))
     o.total_amount = total
     db.add(o)
     db.flush()
@@ -159,11 +168,6 @@ def get_order(oid: int, db: Session = Depends(get_db), user: User = Depends(curr
     return out(db, load_order(db, oid, user), user)
 
 
-class ItemPatch(BaseModel):
-    qty: int | None = Field(default=None, gt=0)
-    unit_price: Decimal | None = Field(default=None, gt=0)
-
-
 @router.patch("/{oid}/items/{item_id}")
 def patch_item(oid: int, item_id: int, body: ItemPatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
     o = load_order(db, oid, user)
@@ -174,20 +178,26 @@ def patch_item(oid: int, item_id: int, body: ItemPatch, db: Session = Depends(ge
         raise HTTPException(404, "找不到明細")
     if body.qty is None and body.unit_price is None:
         raise HTTPException(422, "請提供數量或單價")
-    if body.qty is not None and body.qty != it.qty:
-        it.qty = body.qty
-        # 改數量:依新數量重算建議單價(沿用鎖定的成本與基準毛利)
-        disc = pricing.volume_discount(it.qty, pricing.get_settings(db))
-        it.volume_discount = disc
-        it.system_unit_price = pricing.q(it.total_cost / (1 - (it.base_margin - disc)), "0.01")
-        it.final_unit_price = it.system_unit_price
-    if body.unit_price is not None:
-        it.final_unit_price = pricing.q(body.unit_price, "0.01")
-    it.final_margin = pricing.margin_of(it.final_unit_price, it.total_cost)
-    it.line_total = pricing.line_total(it.final_unit_price, it.qty)
+    for k, v in edit_item(it, body.qty, body.unit_price, get_settings(db)).items():
+        setattr(it, k, v)
     o.total_amount = sum((i.line_total for i in o.items), D(0))
     db.commit()
     return out(db, o, user)
+
+
+@router.post("/{oid}/preview")
+def preview_edit(oid: int, body: EditPreviewIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """編輯中單據的即時試算(不寫入):帶入尚未儲存的數量或單價,回傳整張單的試算結果。"""
+    o = load_order(db, oid, user)
+    st = get_settings(db)
+    edits = {e.item_id: e for e in body.items}
+    rows = []
+    for it in o.items:
+        e = edits.get(it.id)
+        r = edit_item(it, e.qty if e else None, e.unit_price if e else None, st)
+        rows.append({**r, "key": it.id, "product_name": it.product.name, "total_cost": it.total_cost,
+                     "materials": [{"code": m["code"], "name": m["name"], "grams": m["grams"]} for m in it.price_snapshot["materials"] if "grams" in m]})  # 舊單據的快照沒有公克數,略過
+    return summarize(rows, can_see_cost(user))
 
 
 @router.post("/{oid}/submit")
@@ -218,10 +228,6 @@ def approve(oid: int, bg: BackgroundTasks, db: Session = Depends(get_db), user: 
     return out(db, o, user)
 
 
-class RejectIn(BaseModel):
-    reason: str = Field(min_length=1)
-
-
 @router.post("/{oid}/reject")
 def reject(oid: int, body: RejectIn, bg: BackgroundTasks, db: Session = Depends(get_db), user: User = Depends(manager_up)):
     """拒絕:待審核 → 已拒絕(終點),需填原因,只通知業務。"""
@@ -236,14 +242,9 @@ def reject(oid: int, body: RejectIn, bg: BackgroundTasks, db: Session = Depends(
     return out(db, o, user)
 
 
-class StatusIn(BaseModel):
-    status: str
-    note: str | None = None
-
-
 @router.patch("/{oid}/status")
-def change_status(oid: int, body: StatusIn, bg: BackgroundTasks, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    """核可後的狀態手動切換(已下單 → 生產中 → 已出貨,已出貨前可取消)。"""
+def change_status(oid: int, body: StatusIn, bg: BackgroundTasks, db: Session = Depends(get_db), user: User = Depends(manager_up)):
+    """核可後的狀態手動切換(已下單 → 生產中 → 已完成,已完成前可取消);僅 manager、admin。"""
     o = load_order(db, oid, user)
     if body.status not in next_statuses(o):
         raise HTTPException(409, f"不能從「{o.status}」切換到「{body.status}」")

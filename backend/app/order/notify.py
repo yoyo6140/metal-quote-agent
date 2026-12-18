@@ -1,8 +1,9 @@
 from sqlalchemy import select
 
-from ..db import SessionLocal
-from ..models import OrderStatusLog, User
-from .email import send_email
+from ..common.db import SessionLocal
+from ..common.email import send_email
+from ..user.model import User
+from .model import OrderStatusLog
 
 
 def manager_emails(db) -> list[str]:

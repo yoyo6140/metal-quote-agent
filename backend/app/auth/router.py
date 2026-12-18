@@ -1,20 +1,15 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..db import get_db
-from ..deps import current_user
-from ..models import User
-from ..security import create_token, verify_password
-from ..serializers import user_out
+from ..common.db import get_db
+from ..common.deps import current_user
+from ..common.security import create_token, verify_password
+from ..user.model import User
+from ..user.schema import user_out
+from .schema import LoginIn
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
-
-
-class LoginIn(BaseModel):
-    username: str
-    password: str
 
 
 @router.post("/login")
