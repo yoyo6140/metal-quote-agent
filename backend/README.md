@@ -34,7 +34,7 @@ python -m uvicorn app.main:app --port 8000
 展示帳號(密碼皆為 `demo1234`):帳號 `admin`、`manager`、`sales`
 
 ## 設定
-不設定也能跑,預設值在 `app/config.py`。要自訂時,複製 `.env.example` 成同目錄的環境設定檔再修改,或直接設定同名環境變數。
+不設定也能跑(AI 助理除外),預設值在 `app/common/config.py`。要自訂時,複製 `.env.example` 成同目錄的環境設定檔再修改,或直接設定同名環境變數。
 
 | 變數 | 預設 | 說明 |
 | --- | --- | --- |
@@ -42,6 +42,9 @@ python -m uvicorn app.main:app --port 8000
 | `JWT_SECRET` | 開發用字串 | 登入 token 簽章密鑰,正式環境務必更換 |
 | `CORS_ORIGINS` | `http://localhost:5173` | 允許的前端網址,逗號分隔 |
 | `SMTP_USER`、`SMTP_PASSWORD` | 空 | Gmail 信箱與應用程式密碼;留空則不寄信,只寫 log |
+| `GOOGLE_API_KEY` | 空 | AI 助理用的 Gemini 金鑰;留空則 `/api/chat` 回 503 |
+| `CHAT_MODEL` | `gemini-3.5-flash-lite` | AI 助理的模型 |
+| `CHAT_DEBUG_USER` | `sales` | 只給 `adk web` 的 `quote_agent` 用:沒有登入者時以哪個帳號執行 |
 
 ## 目錄
 - `app/main.py`:應用程式入口、排程
@@ -50,11 +53,27 @@ python -m uvicorn app.main:app --port 8000
 - `app/auth/`、`user/`、`customer/`:登入、使用者管理、客戶
 - `app/product/`:商品、配料、別名(含管理端商品維護)
 - `app/price/`:金屬與每日價格;`service.py` 負責抓價與手動價格(含管理端)
-- `app/setting/`:定價設定(警示門檻、數量折扣級距)
+- `app/setting/`:定價設定(數量折扣級距)
 - `app/order/`:報價與訂單合一;`pricing.py` 是報價計算引擎(所有金額只在這裡算),`schema.py` 依角色決定回傳欄位(sales 不含成本與毛利),`notify.py` 寄 Email 通知
 - `app/overview/`:總覽統計與通知(已讀未讀)
+- `app/chat/`:AI 報價助理(Google ADK + Gemini)。`agent.py` 是 agent 與系統提示,`tools.py` 是 AI 可用的工具(直接呼叫既有 router 函式並帶入登入者,權限與金額計算完全沿用),`router.py` 是 `POST /api/chat`
+- `adk_agents/`:給 `adk web` 用的入口,每個子資料夾是一個 agent(`quote_agent_admin`/`_manager`/`_sales` 固定身分),只在本機除錯使用
 - `app/main.py`(啟動與排程)、`app/seed.py`(建表與展示資料)
 - `app/seed.py`:展示資料,也可單獨執行 `python -m app.seed`
+
+## AI 助理與 adk web
+在 `.env` 設定 `GOOGLE_API_KEY` 後重啟,前端聊天視窗會呼叫 `POST /api/chat`(需登入)。
+
+想看 AI 每一步的模型呼叫與工具參數,在 `backend` 目錄執行 `adk web adk_agents --port 8100`,打開 http://localhost:8100,左上角選 `quote_agent_admin` / `_manager` / `_sales` 切換身分。`adk web` 沒有登入機制,不要部署。
+
+## AI 評估集(黃金試題)
+`adk_agents/quote_agent_sales/basic.evalset.json` 與 `quote_agent_manager/basic.evalset.json` 是 AI 助理的固定試題,比對每題的**工具呼叫軌跡**(呼叫了哪些工具、參數是否完全相同),回覆文字不比對;門檻設在同資料夾的 `test_config.json`。試題都不會寫入資料庫,但依賴展示資料(例如單據 ID 2 屬於別的業務)。
+```
+pip install -r requirements-dev.txt
+adk eval adk_agents/quote_agent_sales adk_agents/quote_agent_sales/basic.evalset.json
+adk eval adk_agents/quote_agent_manager adk_agents/quote_agent_manager/basic.evalset.json
+```
+也可以在 `adk web` 選好 agent 後,從左側 **Evals** 分頁執行。改了系統提示、工具或換模型後都應重跑。每題會實際呼叫模型,會用到 API 額度。
 
 ## 開發用檢查
 `pip install -r requirements-dev.txt` 會多裝 ruff,執行 `ruff check app` 檢查程式碼(設定在 `ruff.toml`)。GitHub Actions 也會跑同樣的檢查。

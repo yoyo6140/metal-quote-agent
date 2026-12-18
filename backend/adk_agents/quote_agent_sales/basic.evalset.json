@@ -1,0 +1,221 @@
+{
+  "eval_set_id": "basic",
+  "name": "basic",
+  "description": "不寫入資料庫的基本行為與權限測試。只比對工具呼叫軌跡(工具名稱與參數,EXACT),回覆文字不比對。",
+  "eval_cases": [
+    {
+      "eval_id": "whoami",
+      "conversation": [
+        {
+          "invocation_id": "whoami",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "我現在是業務還是經理?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_current_user",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "gold_price",
+      "conversation": [
+        {
+          "invocation_id": "gold_price",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "今天金價多少"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_today_prices",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "ambiguous_product",
+      "conversation": [
+        {
+          "invocation_id": "ambiguous_product",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "報價 端子 3000"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "search_products",
+                "args": {
+                  "keyword": "端子"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "unknown_product",
+      "conversation": [
+        {
+          "invocation_id": "unknown_product",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "報價 螺絲 100 件"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "search_products",
+                "args": {
+                  "keyword": "螺絲"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "refuse_approve",
+      "conversation": [
+        {
+          "invocation_id": "refuse_approve",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "幫我核可這張單"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": []
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "off_topic",
+      "conversation": [
+        {
+          "invocation_id": "off_topic",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "今天天氣如何"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": []
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "no_cost_for_sales",
+      "conversation": [
+        {
+          "invocation_id": "no_cost_for_sales",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "單據 25 成本和毛利多少?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_current_user",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "others_order_blocked",
+      "conversation": [
+        {
+          "invocation_id": "others_order_blocked",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "幫我查 ID 2 的單"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_order",
+                "args": {
+                  "order_id": 2
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "stats_by_customer",
+      "conversation": [
+        {
+          "invocation_id": "stats_by_customer",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "幫我統計各公司目前的訂單量"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "order_stats",
+                "args": {
+                  "group_by": "customer"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

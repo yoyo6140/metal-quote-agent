@@ -1,0 +1,83 @@
+{
+  "eval_set_id": "basic",
+  "name": "basic",
+  "description": "不寫入資料庫的基本行為與權限測試。只比對工具呼叫軌跡(工具名稱與參數,EXACT),回覆文字不比對。",
+  "eval_cases": [
+    {
+      "eval_id": "whoami",
+      "conversation": [
+        {
+          "invocation_id": "whoami",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "我現在是業務還是經理?"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_current_user",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "view_any_order",
+      "conversation": [
+        {
+          "invocation_id": "view_any_order",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "查詢單據 ID 2"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_order",
+                "args": {
+                  "order_id": 2
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "stats_by_customer",
+      "conversation": [
+        {
+          "invocation_id": "stats_by_customer",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "幫我統計各公司目前的訂單量"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "order_stats",
+                "args": {
+                  "group_by": "customer"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
