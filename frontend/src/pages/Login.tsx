@@ -6,12 +6,13 @@ import { useAuth } from '../auth'
 import { btnPrimary, Card, Err } from '../ui'
 
 const demo = [['admin', '主管'], ['manager', '經理'], ['sales', '業務']]
+const DEMO_PASSWORD = 'demo1234'
 
 export default function Login() {
   const { user, login } = useAuth()
   const nav = useNavigate()
   const [username, setUsername] = useState('sales')
-  const [password, setPassword] = useState('demo1234')
+  const [password, setPassword] = useState(DEMO_PASSWORD)
   const [showPw, setShowPw] = useState(false)
   const [error, setError] = useState('')
   if (user) return <Navigate to="/overview" replace />
@@ -40,8 +41,12 @@ export default function Login() {
           <Err msg={error} />
           <button className={btnPrimary + ' w-full'}>登入</button>
         </form>
-        <div className="text-xs text-muted-foreground">展示帳號(密碼 demo1234):
-          {demo.map(([e, n]) => <button key={e} className="ml-2 underline" onClick={() => setUsername(e)}>{n}</button>)}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">展示帳號:
+          {demo.map(([e, n]) => (
+            <button key={e} type="button" title={`帶入 ${e} 的帳號與密碼`}
+              className="cursor-pointer rounded-full border border-border px-3 py-1 text-foreground transition-colors hover:border-primary hover:bg-primary/10 hover:text-primary"
+              onClick={() => { setUsername(e); setPassword(DEMO_PASSWORD); setError('') }}>{n}</button>
+          ))}
         </div>
       </Card>
     </div>
