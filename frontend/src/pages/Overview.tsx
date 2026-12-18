@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, money } from '../api'
-import { markRead, NOTIF_EVENT } from '@/components/NotificationBell'
+import { markRead, NOTIF_EVENT, priceText } from '@/components/NotificationBell'
 import { Badge, btnGhost, Card, Err, Table, useLoad } from '../ui'
 
 const PAGE_SIZE = 10
@@ -25,7 +25,7 @@ export default function Overview() {
   const { data: nt, error: ntError, reload } = useLoad(() => api<{ items: any[]; total: number; unread: number }>(`/api/overview/notifications?page=${page}&page_size=${PAGE_SIZE}`), [page])
   const total = nt?.total ?? 0
   const readAll = () => { api('/api/overview/notifications/read-all', 'POST').then(() => window.dispatchEvent(new Event(NOTIF_EVENT))).catch(() => {}) }
-  const read = (n: any) => { if (!n.is_read) markRead(n.id).catch(() => {}) }
+  const read = (n: any) => { if (!n.is_read) markRead(n).catch(() => {}) }
   useEffect(() => { window.addEventListener(NOTIF_EVENT, reload); return () => window.removeEventListener(NOTIF_EVENT, reload) }, [reload])
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
@@ -46,17 +46,26 @@ export default function Overview() {
           <h2 className="font-bold">通知一覽</h2>
           <button className={btnGhost + ' ml-auto'} disabled={!nt?.unread} onClick={readAll}>全部已讀</button>
         </div>
-        <Table head={['', '時間', '單號', '客戶', '狀態變更', '操作者', '備註', '郵件']}>
+        <Table head={['', '時間', '單號', '客戶', '狀態變更', '操作者', '備註']}>
           {nt?.items.map(n => (
-            <tr key={n.id} className={n.is_read ? '' : 'cursor-pointer bg-red-50/40 font-medium'} onClick={() => read(n)}>
+            <tr key={`${n.kind}-${n.id}`} className={n.is_read ? '' : 'cursor-pointer bg-red-50/40 font-medium'} onClick={() => read(n)}>
               <td className="w-4 pl-3">{!n.is_read && <span aria-label="未讀" className="block size-2 rounded-full bg-red-500" />}</td>
               <td className="px-2 py-2 whitespace-nowrap">{fmtTime(n.changed_at)}</td>
-              <td className="px-2"><Link className="text-primary underline" to={`/orders/${n.order_id}`}>{n.order_no}</Link></td>
-              <td className="px-2">{n.customer_name}</td>
-              <td className="px-2 whitespace-nowrap">{n.from_status ? <><Badge s={n.from_status} /> → </> : null}<Badge s={n.to_status} /></td>
+              {n.kind === 'price' ? (
+                <>
+                  <td className="px-2"><Link className="text-primary underline" to="/prices">金屬價格</Link></td>
+                  <td className="px-2 text-muted-foreground">—</td>
+                  <td className="px-2 whitespace-nowrap">手動調價:{priceText(n)}</td>
+                </>
+              ) : (
+                <>
+                  <td className="px-2"><Link className="text-primary underline" to={`/orders/${n.order_id}`}>{n.order_no}</Link></td>
+                  <td className="px-2">{n.customer_name}</td>
+                  <td className="px-2 whitespace-nowrap">{n.from_status ? <><Badge s={n.from_status} /> → </> : null}<Badge s={n.to_status} /></td>
+                </>
+              )}
               <td className="px-2">{n.changed_by}</td>
               <td className="px-2 text-muted-foreground">{n.note}</td>
-              <td className="px-2 text-xs">{n.email_sent ? '已寄出' : '—'}</td>
             </tr>
           ))}
         </Table>

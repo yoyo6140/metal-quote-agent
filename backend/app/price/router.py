@@ -1,5 +1,4 @@
 from datetime import date, timedelta
-from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -8,9 +7,8 @@ from sqlalchemy.orm import Session
 from ..common.clock import today_tw
 from ..common.db import get_db
 from ..common.deps import admin_only, current_user
-from ..setting.service import get_settings
 from ..user.model import User
-from .model import Material, MaterialPrice
+from .model import Material, MaterialPrice, PriceLog
 from .schema import ManualPrice, price_out
 from .service import latest_prices, refresh_prices, set_manual_price
 
@@ -22,14 +20,11 @@ admin_router = APIRouter(prefix="/api/admin", tags=["admin-prices"], dependencie
 def today(db: Session = Depends(get_db), user: User = Depends(current_user)):
     prices = latest_prices(db)
     mats = list(db.scalars(select(Material).order_by(Material.id)))
-    thr = float(Decimal(get_settings(db)["alert_threshold"]))
     out = []
     for m in mats:
         p = prices.get(m.id)
         if p:
-            d = price_out(p)
-            d["alert"] = d["change_pct"] is not None and abs(d["change_pct"]) > thr
-            out.append(d)
+            out.append(price_out(p))
     return out
 
 
@@ -52,11 +47,17 @@ def refresh(db: Session = Depends(get_db)):
 
 
 @admin_router.put("/prices/{material}/{on}")
-def manual_price(material: str, on: date, body: ManualPrice, db: Session = Depends(get_db)):
+def manual_price(material: str, on: date, body: ManualPrice, db: Session = Depends(get_db), user: User = Depends(current_user)):
     m = db.scalars(select(Material).where(Material.code == material.upper())).first()
     if not m:
         raise HTTPException(404, "找不到金屬")
-    return price_out(set_manual_price(db, m, on, body.price_twd_per_g))
+    old = db.scalars(select(MaterialPrice).where(MaterialPrice.material_id == m.id, MaterialPrice.price_date == on)).first()
+    old_price = old.price_twd_per_g if old else None
+    row = set_manual_price(db, m, on, body.price_twd_per_g)
+    if old_price != row.price_twd_per_g:  # 價格有變才通知
+        db.add(PriceLog(material_id=m.id, price_date=on, old_price=old_price, new_price=row.price_twd_per_g, changed_by=user.id))
+        db.commit()
+    return price_out(row)
 
 
 @admin_router.get("/materials")

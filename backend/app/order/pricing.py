@@ -42,7 +42,7 @@ def price_item(product: Product, qty: int, prices: dict[int, MaterialPrice], set
                 "is_stale": p.is_stale,
             }
         )
-    material_cost = q(material_sum * (1 + product.loss_rate), "0.0001")
+    material_cost = q(material_sum, "0.0001")
     total_cost = q(material_cost + product.processing_fee, "0.0001")
     discount = volume_discount(qty, settings)
     margin = product.base_margin - discount
@@ -53,7 +53,7 @@ def price_item(product: Product, qty: int, prices: dict[int, MaterialPrice], set
         "base_margin": product.base_margin,
         "volume_discount": discount,
         "system_unit_price": unit,
-        "price_snapshot": {"materials": snapshot, "processing_fee": str(product.processing_fee), "loss_rate": str(product.loss_rate)},
+        "price_snapshot": {"materials": snapshot, "processing_fee": str(product.processing_fee)},
     }
 
 
@@ -65,11 +65,3 @@ def margin_of(unit_price: Decimal, total_cost: Decimal) -> Decimal:
     if unit_price <= 0:
         return D(0)
     return q((unit_price - total_cost) / unit_price, "0.000001")
-
-
-def alert_materials(snapshot: dict, threshold: Decimal) -> list[dict]:
-    out = []
-    for m in snapshot.get("materials", []):
-        if m.get("change_pct") is not None and abs(D(m["change_pct"])) > threshold:
-            out.append({"name": m["name"], "change_pct": m["change_pct"]})
-    return out

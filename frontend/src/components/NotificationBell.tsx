@@ -4,7 +4,10 @@ import { api } from '../api'
 
 // 通知狀態有變(已讀)時,通知鈴鐺與總覽頁一起重新載入
 export const NOTIF_EVENT = 'mqa:notif-changed'
-export const markRead = (id: number) => api(`/api/overview/notifications/${id}/read`, 'POST').then(() => window.dispatchEvent(new Event(NOTIF_EVENT)))
+export const markRead = (n: { id: number; kind: string }) => api(`/api/overview/notifications/${n.kind === 'price' ? 'price/' : ''}${n.id}/read`, 'POST').then(() => window.dispatchEvent(new Event(NOTIF_EVENT)))
+
+// 手動調價通知的說明文字,例如「銀 41.27 → 45」
+export const priceText = (n: any) => `${n.material} ${n.old_price ?? '無'} → ${n.new_price}`
 
 const fmtTime = (s: string | null) => (s ? new Date(s).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }).slice(5, 16) : '')
 
@@ -27,7 +30,7 @@ export function NotificationBell() {
     return () => document.removeEventListener('mousedown', close)
   }, [])
 
-  const openItem = async (n: any) => { setOpen(false); await markRead(n.id).catch(() => {}); nav(`/orders/${n.order_id}`) }
+  const openItem = async (n: any) => { setOpen(false); await markRead(n).catch(() => {}); nav(n.kind === 'price' ? '/prices' : `/orders/${n.order_id}`) }
 
   return (
     <div ref={box} className="relative">
@@ -49,12 +52,12 @@ export function NotificationBell() {
           ) : (
             <ul className="max-h-80 divide-y overflow-y-auto">
               {data.items.map(n => (
-                <li key={n.id}>
+                <li key={`${n.kind}-${n.id}`}>
                   <button className="flex w-full cursor-pointer items-start gap-2 px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => openItem(n)}>
                     <span className="mt-1.5 size-2 shrink-0 rounded-full bg-red-500" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{n.order_no}・{n.from_status ? `${n.from_status} → ` : ''}{n.to_status}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{n.customer_name}・{n.changed_by}・{fmtTime(n.changed_at)}</span>
+                      <span className="block truncate font-medium">{n.kind === 'price' ? `金屬手動調價・${priceText(n)}` : `${n.order_no}・${n.from_status ? `${n.from_status} → ` : ''}${n.to_status}`}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{n.kind === 'price' ? '' : `${n.customer_name}・`}{n.changed_by}・{fmtTime(n.changed_at)}</span>
                     </span>
                   </button>
                 </li>

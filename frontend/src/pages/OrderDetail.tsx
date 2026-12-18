@@ -98,7 +98,6 @@ export default function OrderDetail() {
         <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-bold">{o.order_no}</h2><Badge s={o.status} />
           <span className="ml-auto text-sm text-muted-foreground">客戶:{o.customer_name} · 業務:{o.sales_name} · 價格日期 {o.price_date}</span></div>
         {o.raw_input && <p className="text-sm text-muted-foreground">原始輸入:{o.raw_input}</p>}
-        {o.alerts.map((a: any) => <p key={a.name} className="text-sm text-amber-700">⚠ {a.name}價格較前一日{a.change_pct > 0 ? '上漲' : '下跌'} {Math.abs(a.change_pct * 100).toFixed(1)}%</p>)}
         {o.price_stale && <p className="text-sm text-amber-700">⚠ 部分金屬價格未更新(沿用前一日)</p>}
         {o.status === '已拒絕' && <p className="text-sm text-red-700">拒絕原因:{o.reject_reason}</p>}
       </Card>
@@ -110,7 +109,7 @@ export default function OrderDetail() {
           {canReview && <span className="text-sm text-muted-foreground">總成本 {money(pv?.total_cost ?? o.total_cost)} · 毛利率 {pct(pv?.total_margin ?? o.total_margin)}</span>}
           <b>合計 {money(pv?.total_amount ?? o.total_amount)}</b>
         </div>
-        {canReview && pv?.materials && <p className="mt-1 text-right text-xs text-muted-foreground">原物料用量(不含損耗):{pv.materials.map((m: any) => `${m.name} ${grams(m.grams)}`).join('、')}</p>}
+        {canReview && pv?.materials && <p className="mt-1 text-right text-xs text-muted-foreground">原物料用量:{pv.materials.map((m: any) => `${m.name} ${grams(m.grams)}`).join('、')}</p>}
       </Card>
       <Err msg={err} />
 
