@@ -26,9 +26,18 @@ log = logging.getLogger("app")
 
 
 def daily_refresh() -> None:
+    """補齊今天缺少的價格(含鐵、鎢模擬價)。"""
     with SessionLocal() as db:
         for m in refresh_prices(db, today_tw()):
             log.info("price refresh: %s", m)
+
+
+def scheduled_refresh() -> None:
+    """排程:重抓金、銀、銅的當日價格,再補齊其他缺少的價格。"""
+    with SessionLocal() as db:
+        for m in refresh_prices(db, today_tw(), force=True, only_api=True):
+            log.info("price refresh: %s", m)
+    daily_refresh()
 
 
 @asynccontextmanager
@@ -39,7 +48,7 @@ async def lifespan(_: FastAPI):
     if no_today:  # 今天還沒有價格就先抓一次,報價才有最新價格可用
         daily_refresh()
     sched = BackgroundScheduler(timezone=ZoneInfo(settings.timezone))
-    sched.add_job(daily_refresh, "cron", hour=9, minute=0, id="daily_refresh")
+    sched.add_job(scheduled_refresh, "cron", hour="9,12,17", minute=0, id="price_refresh")  # 每日 9 點、12 點、17 點
     sched.start()
     yield
     sched.shutdown(wait=False)

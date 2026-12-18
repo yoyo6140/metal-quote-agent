@@ -1,7 +1,7 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Numeric, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..common.db import Base
@@ -27,4 +27,5 @@ class MaterialPrice(Base):
     change_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
     source: Mapped[str] = mapped_column(String(20))  # api / simulated / manual
     is_stale: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     material: Mapped[Material] = relationship(lazy="selectin")
