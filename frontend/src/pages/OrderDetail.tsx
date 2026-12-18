@@ -1,18 +1,25 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useConfirm } from '@/components/confirm'
 import { Input } from '@/components/ui/input'
-import { api, money, pct, price } from '../api'
+import { api, grams, money, pct, price } from '../api'
 import { Badge, btnDanger, btnGhost, btnPrimary, Card, Err, Table, useLoad } from '../ui'
 
-function ItemRow({ it, oid, editable, showCost, onSaved, onError }: any) {
+function ItemRow({ it, oid, editable, showCost, pv, onDraft, onSaved, onError }: any) {
   const [qty, setQty] = useState(String(it.qty))
   const [unit, setUnit] = useState(String(it.final_unit_price))
   const dirty = Number(qty) !== it.qty || Number(unit) !== it.final_unit_price
   // 編輯中即時預覽小計與毛利率(儲存後以後端計算結果為準)
   const u = Number(unit) > 0 ? Number(unit) : 0
-  const liveTotal = editable && dirty ? Math.round(u * (Number(qty) || 0)) : it.line_total
-  const liveMargin = showCost && editable && dirty && u > 0 ? (u - it.total_cost) / u : it.final_margin
+  const liveTotal = editable && dirty ? (pv ? pv.line_total : Math.round(u * (Number(qty) || 0))) : it.line_total
+  const liveMargin = showCost && editable && dirty ? (pv ? pv.final_margin : u > 0 ? (u - it.total_cost) / u : 0) : it.final_margin
+  // 把尚未儲存的修改回報給上層,由後端即時試算整張單
+  useEffect(() => {
+    const d: any = {}
+    if (Number(qty) > 0 && Number(qty) !== it.qty) d.qty = Number(qty)
+    if (Number(unit) > 0 && Number(unit) !== it.final_unit_price) d.unit_price = Number(unit)
+    onDraft(it.id, Object.keys(d).length ? d : null)
+  }, [qty, unit]) // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     try {
       const body: any = {}
@@ -26,7 +33,8 @@ function ItemRow({ it, oid, editable, showCost, onSaved, onError }: any) {
     <tr>
       <td className="px-2 py-2">{it.product_name}</td>
       <td className="px-2">{editable ? <Input className="w-24" type="number" min={1} value={qty} onChange={e => setQty(e.target.value)} /> : it.qty.toLocaleString()}</td>
-      <td className="px-2">{editable ? <Input className="w-28" type="number" step="0.01" value={unit} onChange={e => setUnit(e.target.value)} /> : price(it.final_unit_price)}</td>
+      <td className="px-2">{editable ? <div><Input className="w-28" type="number" step="0.01" value={unit} onChange={e => setUnit(e.target.value)} />
+        {pv && Number(unit) === it.final_unit_price && pv.final_unit_price !== it.final_unit_price && <span className="text-xs text-primary">依數量改為 {price(pv.final_unit_price)}</span>}</div> : price(it.final_unit_price)}</td>
       <td className="px-2 whitespace-nowrap">{it.volume_discount > 0 ? `毛利 −${(it.volume_discount * 100).toFixed(0)}%` : '無'}</td>
       <td className="px-2 whitespace-nowrap">{money(liveTotal)}</td>
       {showCost && <><td className="px-2">{price(it.total_cost)}</td><td className={`px-2 ${editable && dirty ? 'font-medium text-primary' : ''}`}>{pct(liveMargin)}</td></>}
@@ -41,6 +49,23 @@ export default function OrderDetail() {
   const [err, setErr] = useState('')
   const [note, setNote] = useState('')
   const { confirm, ask } = useConfirm()
+  // 編輯中的修改(尚未儲存)→ 後端即時試算整張單,用來顯示合計、成本、毛利率與原物料用量
+  const [edits, setEdits] = useState<Record<number, any>>({})
+  const [pv, setPv] = useState<any>(null)
+  const onDraft = useCallback((itemId: number, d: any) => setEdits(e => {
+    if (!d && !(itemId in e)) return e
+    const n = { ...e }
+    if (d) n[itemId] = d; else delete n[itemId]
+    return n
+  }), [])
+  const editsKey = JSON.stringify(edits)
+  useEffect(() => {
+    if (!o) return
+    const t = setTimeout(() => {
+      api(`/api/orders/${o.id}/preview`, 'POST', { items: Object.entries(edits).map(([id, d]) => ({ item_id: Number(id), ...d })) }).then(setPv).catch(() => setPv(null))
+    }, 250)
+    return () => clearTimeout(t)
+  }, [o, editsKey]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!o) return <Err msg={error} />
   const canReview = o.total_cost !== undefined // 只有經理/主管拿得到成本欄位
   const editable = o.status === '待報價' || o.status === '待審核'
@@ -79,12 +104,13 @@ export default function OrderDetail() {
       </Card>
       <Card>
         <Table head={head}>
-          {o.items.map((it: any) => <ItemRow key={`${it.id}-${it.qty}-${it.final_unit_price}`} it={it} oid={o.id} editable={editable} showCost={canReview} onSaved={setData} onError={setErr} />)}
+          {o.items.map((it: any) => <ItemRow key={`${it.id}-${it.qty}-${it.final_unit_price}`} it={it} oid={o.id} editable={editable} showCost={canReview} pv={pv?.items.find((x: any) => x.key === it.id)} onDraft={onDraft} onSaved={setData} onError={setErr} />)}
         </Table>
         <div className="mt-3 flex flex-wrap justify-end gap-6 text-right">
-          {canReview && <span className="text-sm text-muted-foreground">總成本 {money(o.total_cost)} · 毛利率 {pct(o.total_margin)}</span>}
-          <b>合計 {money(o.total_amount)}</b>
+          {canReview && <span className="text-sm text-muted-foreground">總成本 {money(pv?.total_cost ?? o.total_cost)} · 毛利率 {pct(pv?.total_margin ?? o.total_margin)}</span>}
+          <b>合計 {money(pv?.total_amount ?? o.total_amount)}</b>
         </div>
+        {canReview && pv?.materials && <p className="mt-1 text-right text-xs text-muted-foreground">原物料用量(不含損耗):{pv.materials.map((m: any) => `${m.name} ${grams(m.grams)}`).join('、')}</p>}
       </Card>
       <Err msg={err} />
 

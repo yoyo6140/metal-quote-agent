@@ -23,6 +23,20 @@ class OrderIn(BaseModel):
     raw_input: str | None = None
 
 
+class PreviewIn(BaseModel):
+    items: list[ItemIn] = Field(min_length=1)
+
+
+class EditPreviewItem(BaseModel):
+    item_id: int
+    qty: int | None = Field(default=None, gt=0)
+    unit_price: Decimal | None = Field(default=None, gt=0)
+
+
+class EditPreviewIn(BaseModel):
+    items: list[EditPreviewItem]
+
+
 class ItemPatch(BaseModel):
     qty: int | None = Field(default=None, gt=0)
     unit_price: Decimal | None = Field(default=None, gt=0)
