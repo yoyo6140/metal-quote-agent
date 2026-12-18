@@ -7,5 +7,11 @@
 ## Git
 - commit 訊息**不要**加 `Co-Authored-By: Claude ...` 共同作者行,PR 描述也不要加「Generated with Claude Code」署名。
 
+## 分支規則
+- `main` 是部署用分支,**不要直接在 `main` 上改**,也不要為了開發而動它;只有部署時才由 `dev` 合併進來。
+- `dev` 是開發整合分支,**不要直接 push 到 `dev`**。
+- 做任何功能或修正,都從 `dev` 開新分支(命名如 `feature/xxx`、`fix/xxx`),在該分支上 commit、push,再開 MR(GitHub 的 Pull Request)合併進 `dev`。
+- 開分支前先確認本機 `dev` 已更新到遠端最新。
+
 ## 專案定位
 - 這只是**作品(展示用專案)**,功能上不需要做得太仔細:不必過度防呆、不必處理罕見邊界情況,也不必為了正式環境的完整度而加功能。能順暢展示核心流程即可。

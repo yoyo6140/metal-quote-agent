@@ -1,33 +1,58 @@
 from decimal import Decimal
 
-from .deps import can_see_cost
-from .models import Customer, Order, OrderItem, Product, User
-from .services.pricing import alert_materials, margin_of
+from pydantic import BaseModel, Field
+
+from ..common.deps import can_see_cost
+from ..user.model import User
+from .model import Order, OrderItem
+from .pricing import alert_materials, margin_of
 
 D = Decimal
 
 
+class ItemIn(BaseModel):
+    product_id: int
+    qty: int = Field(gt=0)
+
+
+class OrderIn(BaseModel):
+    customer_id: int
+    notify_customer: bool = False
+    items: list[ItemIn] = Field(min_length=1)
+    source: str = "manual"
+    raw_input: str | None = None
+
+
+class PreviewIn(BaseModel):
+    items: list[ItemIn] = Field(min_length=1)
+
+
+class EditPreviewItem(BaseModel):
+    item_id: int
+    qty: int | None = Field(default=None, gt=0)
+    unit_price: Decimal | None = Field(default=None, gt=0)
+
+
+class EditPreviewIn(BaseModel):
+    items: list[EditPreviewItem]
+
+
+class ItemPatch(BaseModel):
+    qty: int | None = Field(default=None, gt=0)
+    unit_price: Decimal | None = Field(default=None, gt=0)
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(min_length=1)
+
+
+class StatusIn(BaseModel):
+    status: str
+    note: str | None = None
+
+
 def f(x):
     return float(x) if x is not None else None
-
-
-def user_out(u: User) -> dict:
-    return {"id": u.id, "name": u.name, "username": u.username, "email": u.email, "role": u.role, "is_active": u.is_active}
-
-
-def customer_out(c: Customer) -> dict:
-    return {"id": c.id, "name": c.name, "email": c.email, "phone": c.phone, "note": c.note}
-
-
-def product_out(p: Product, admin: bool = False) -> dict:
-    out = {"id": p.id, "name": p.name, "aliases": sorted(a.alias for a in p.aliases)}
-    if admin:
-        out.update(
-            loss_rate=f(p.loss_rate), processing_fee=f(p.processing_fee),
-            base_margin=f(p.base_margin), is_active=p.is_active,
-            materials=[{"material_id": m.material_id, "code": m.material.code, "name": m.material.name, "grams": f(m.grams)} for m in p.materials],
-        )
-    return out
 
 
 def item_out(it: OrderItem, user: User) -> dict:

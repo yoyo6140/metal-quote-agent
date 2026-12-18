@@ -1,0 +1,30 @@
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import Boolean, Date, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from ..common.db import Base
+
+
+class Material(Base):
+    __tablename__ = "materials"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(5), unique=True)  # AU/AG/CU/FE/W
+    name: Mapped[str] = mapped_column(String(20))
+    source_type: Mapped[str] = mapped_column(String(20))  # api / simulated
+
+
+class MaterialPrice(Base):
+    __tablename__ = "material_prices"
+    __table_args__ = (UniqueConstraint("material_id", "price_date"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey("materials.id"))
+    price_date: Mapped[date] = mapped_column(Date)
+    raw_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 6), nullable=True)
+    raw_unit: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    price_twd_per_g: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    change_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+    source: Mapped[str] = mapped_column(String(20))  # api / simulated / manual
+    is_stale: Mapped[bool] = mapped_column(Boolean, default=False)
+    material: Mapped[Material] = relationship(lazy="selectin")

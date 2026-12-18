@@ -5,7 +5,7 @@ import { markRead, NOTIF_EVENT } from '@/components/NotificationBell'
 import { Badge, btnGhost, Card, Err, Table, useLoad } from '../ui'
 
 const PAGE_SIZE = 10
-const CARDS = ['待審核', '已下單', '生產中', '已出貨']
+const CARDS = ['待審核', '已下單', '生產中', '已完成']
 
 const fmtTime = (s: string | null) => (s ? new Date(s).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }).slice(0, 16) : '')
 
@@ -22,8 +22,9 @@ function Stat({ label, value, hint }: { label: string; value: string | number; h
 export default function Overview() {
   const [page, setPage] = useState(1)
   const { data: ov, error } = useLoad(() => api<{ month: string; month_orders: number; month_amount: number; status_counts: Record<string, number> }>('/api/overview'))
-  const { data: nt, error: ntError, reload } = useLoad(() => api<{ items: any[]; total: number }>(`/api/overview/notifications?page=${page}&page_size=${PAGE_SIZE}`), [page])
+  const { data: nt, error: ntError, reload } = useLoad(() => api<{ items: any[]; total: number; unread: number }>(`/api/overview/notifications?page=${page}&page_size=${PAGE_SIZE}`), [page])
   const total = nt?.total ?? 0
+  const readAll = () => { api('/api/overview/notifications/read-all', 'POST').then(() => window.dispatchEvent(new Event(NOTIF_EVENT))).catch(() => {}) }
   const read = (n: any) => { if (!n.is_read) markRead(n.id).catch(() => {}) }
   useEffect(() => { window.addEventListener(NOTIF_EVENT, reload); return () => window.removeEventListener(NOTIF_EVENT, reload) }, [reload])
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -41,7 +42,10 @@ export default function Overview() {
         ))}
       </div>
       <Card>
-        <h2 className="mb-3 font-bold">通知一覽</h2>
+        <div className="mb-3 flex items-center">
+          <h2 className="font-bold">通知一覽</h2>
+          <button className={btnGhost + ' ml-auto'} disabled={!nt?.unread} onClick={readAll}>全部已讀</button>
+        </div>
         <Table head={['', '時間', '單號', '客戶', '狀態變更', '操作者', '備註', '郵件']}>
           {nt?.items.map(n => (
             <tr key={n.id} className={n.is_read ? '' : 'cursor-pointer bg-red-50/40 font-medium'} onClick={() => read(n)}>
