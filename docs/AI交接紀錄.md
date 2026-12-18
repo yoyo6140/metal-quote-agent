@@ -82,5 +82,5 @@
 - `.env` 類檔案不要讀、不要改(使用者權限規則禁止);範例在 `backend/.env.example`。
 
 ## 檢查指令
-- 後端:`cd backend && ruff check app`(`ruff.toml` 只開真正的錯誤)。
+- 後端:`cd backend && ruff check app && pytest`(`ruff.toml` 只開真正的錯誤)。pytest 用獨立的 `<原資料庫名>_test` 資料庫,每次 drop_all 後重新 seed;`test_a_seed_gold.py` 檔名以 a 開頭,必須在會新增單據的測試之前跑。工具測試用 `SimpleNamespace(state={"user_id": …})` 模擬 ToolContext,不呼叫模型。**pytest 尚未實際跑過**(寫的環境連不到資料庫),第一次跑若失敗先看是不是測試本身寫錯。
 - 前端:`cd frontend && npm run lint && npm run build`。
