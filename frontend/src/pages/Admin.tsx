@@ -80,6 +80,9 @@ function ProductsTab() {
     materials: p.materials.map((m: any) => ({ material_id: m.material_id, grams: m.grams })), aliases: p.aliases.join('、') }) }
   const save = async () => {
     setErr('')
+    if (f.username.length < 4 || f.username.length > 12) return setErr('帳號長度需為 4~12 個字')
+    if (!f.id && !f.password) return setErr('新增使用者需要密碼')
+    if (f.password && (f.password.length < 4 || f.password.length > 12)) return setErr('密碼長度需為 4~12 個字')
     const body = { name: f.name, loss_rate: Number(f.loss_rate) / 100, processing_fee: Number(f.processing_fee), base_margin: Number(f.base_margin) / 100, is_active: f.is_active,
       materials: f.materials.map((m: any) => ({ material_id: Number(m.material_id), grams: Number(m.grams) })),
       aliases: String(f.aliases).split(/[、,,\s]+/).filter(Boolean) }
@@ -199,10 +202,10 @@ function UsersTab() {
           {f && (
             <div className="space-y-2">
               <Input placeholder="姓名" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
-              <Input placeholder="帳號(登入用,英數字)" autoComplete="off" value={f.username} onChange={e => setF({ ...f, username: e.target.value })} />
+              <Input placeholder="帳號(登入用,英數字,4~12 碼)" autoComplete="off" value={f.username} onChange={e => setF({ ...f, username: e.target.value })} />
               <Input type="email" placeholder="信箱(選填,收通知用)" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} />
-              <Select value={f.role} onChange={v => setF({ ...f, role: v })} options={roles.map(r => ({ value: r, label: roleName[r] }))} />
-              <Input type="password" autoComplete="new-password" placeholder={f.id ? '新密碼(不改請留空)' : '密碼(至少 6 碼)'} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} />
+              <Select value={f.role} disabled={roles.length === 1} onChange={v => setF({ ...f, role: v })} options={roles.map(r => ({ value: r, label: roleName[r] }))} />
+              <Input type="password" autoComplete="new-password" placeholder={f.id ? '新密碼(4~12 碼,不改請留空)' : '密碼(4~12 碼)'} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} />
               <CheckField checked={f.is_active} onChange={v => setF({ ...f, is_active: v })}>啟用</CheckField>
               <Err msg={err} />
             </div>

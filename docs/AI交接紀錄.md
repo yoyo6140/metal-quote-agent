@@ -33,6 +33,7 @@
 - **已下單之後只有 manager、admin 能推進流程**(`PATCH /api/orders/{id}/status` 用 `manager_up`;sales 拿到的 `next_statuses` 為空,畫面改顯示說明)。推進/送審/核可/拒絕的按鈕在單據詳情頁靠右。
 - **新增/編輯報價單即時試算(使用者拍板:不含損耗率)**:`POST /api/orders/preview`(新增表單)與 `POST /api/orders/{id}/preview`(單據編輯,帶尚未儲存的數量/單價)不寫入,回傳每列售價、折扣、小計與整張單合計;**經理/主管**另有成本、毛利率與原物料用量(各金屬公克數,不含損耗),業務看不到。計算邏輯在 `order/service.py`(`build_item`、`edit_item`、`summarize`),建單、改單、試算共用,前端不自己算金額。前端:`OrderNew.tsx`、`OrderDetail.tsx`(輸入停頓後試算)。尚未實機驗證。
 - **狀態「已出貨」已改名為「已完成」**(使用者要求,流程終點);資料庫的 `orders.status` 與 `order_status_logs` 的舊值已用 SQL 改成「已完成」。之後若有舊資料庫,要手動 `UPDATE ... SET status='已完成' WHERE status='已出貨'`(含 logs 的 from_status、to_status)。
+- **帳號、密碼長度皆為 4~12 個字**(使用者拍板;登入與新增/編輯使用者都檢查,前端 `Login.tsx`、`Admin.tsx`,後端 `auth/schema.py`、`user/schema.py`)。展示帳號 admin、sales(5 字)、manager(7 字)與密碼 demo1234(8 字)都符合。經理新增使用者時,角色下拉只有「業務」且為停用狀態(`Select` 新增 `disabled`)。
 - 介面:確認/刪除/取消/核可/送審/切換狀態/覆蓋價格一律彈窗確認(`components/confirm.tsx` 的 `useConfirm`);新增、編輯使用者與商品用彈窗;訂單列表每頁 12 筆,有搜尋、日期區間、狀態篩選;價格走勢圖已移除(後端 history API 保留);登入頁可顯示密碼;按鈕統一手指游標。
 
 ## 待決與未做
