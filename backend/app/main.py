@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
 from .auth import router as auth
+from .chat import router as chat
 from .common.clock import today_tw
 from .common.config import settings
 from .common.db import SessionLocal
@@ -58,7 +59,7 @@ app = FastAPI(title="Metal Quote Agent", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
                    allow_methods=["*"], allow_headers=["*"])
 for r in (auth.router, user.router, customer.router, product.router, product.admin_router, price.router, price.admin_router,
-          setting.router, order.router, overview.router):
+          setting.router, order.router, overview.router, chat.router):
     app.include_router(r)
 
 

@@ -1,0 +1,220 @@
+"""AI 可呼叫的工具。
+
+每個工具都直接呼叫既有的 router 函式,並傳入「目前登入者」,
+所以權限(業務只看自己的單、看不到成本毛利)與金額計算都和網頁操作完全相同,AI 沒有任何捷徑。
+登入者由後端放進 session state(user_id),模型不能自己指定。
+"""
+import logging
+import os
+from contextvars import ContextVar
+from datetime import date
+from decimal import Decimal
+
+from fastapi import BackgroundTasks, HTTPException
+from google.adk.tools import ToolContext
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from ..common.db import SessionLocal
+from ..customer.model import Customer
+from ..customer.router import customer_out
+from ..order import router as orders
+from ..order.schema import ItemPatch, OrderIn
+from ..price.router import today as prices_today
+from ..product.router import search_products as product_search
+from ..user.model import User
+
+log = logging.getLogger("chat.tools")
+
+# 本次請求產生的報價卡;/api/chat 會設定,adk web 不設定(就不收集)
+cards: ContextVar[list | None] = ContextVar("chat_cards", default=None)
+# 本次請求業務的原始輸入,建單時寫進 raw_input
+raw_input: ContextVar[str | None] = ContextVar("chat_raw_input", default=None)
+# 需要使用者點選的候選(商品或客戶),前端會畫成按鈕
+choices: ContextVar[list | None] = ContextVar("chat_choices", default=None)
+
+
+def _offer(kind: str, rows: list[dict]) -> None:
+    lst = choices.get()
+    if lst is not None:
+        lst.append({"kind": kind, "items": [{"id": r["id"], "name": r["name"]} for r in rows]})
+
+
+class OrderLine(BaseModel):
+    product_id: int = Field(description="商品 ID,必須來自 search_products 的結果")
+    qty: int = Field(gt=0, description="數量(件)")
+
+
+def _user(db, tc: ToolContext) -> User:
+    uid = tc.state.get("user_id")
+    if uid is not None:
+        user = db.get(User, uid)
+    else:  # 只有 adk web 本機除錯會走到這裡:用環境變數指定的展示帳號
+        user = db.scalars(select(User).where(User.username == os.getenv("CHAT_DEBUG_USER", "sales"))).first()
+    if not user or not user.is_active:
+        raise HTTPException(403, "找不到有效的使用者")
+    return user
+
+
+def _run(name: str, tc: ToolContext, args: dict, fn):
+    """共用外殼:開關資料庫連線、記 log、把 HTTP 錯誤轉成給模型看的 error。"""
+    log.info("tool %s args=%s", name, args)
+    with SessionLocal() as db:
+        try:
+            result = fn(db, _user(db, tc))
+        except HTTPException as e:
+            log.warning("tool %s 失敗: %s", name, e.detail)
+            return {"error": e.detail}
+    log.info("tool %s ok", name)
+    return result
+
+
+def _card(o: dict) -> dict:
+    """給模型看的精簡單據;完整報價卡另外存起來交給前端。"""
+    lst = cards.get()
+    if lst is not None:
+        lst.append(o)
+    slim = {k: o[k] for k in ("id", "order_no", "status", "customer_name", "total_amount", "price_date", "price_stale")}
+    slim["items"] = [{k: i[k] for k in ("id", "product_name", "qty", "volume_discount", "final_unit_price", "line_total")} for i in o["items"]]
+    slim["note"] = "報價卡已顯示給使用者,不要在回覆中重複列出金額。"
+    return slim
+
+
+ROLE_NAMES = {"admin": "主管", "manager": "經理", "sales": "業務"}
+ROLE_SCOPE = {
+    "admin": "可查詢全部單據與成本、毛利;可建立、修改待報價/待審核的單並送審。",
+    "manager": "可查詢全部單據與成本、毛利;可建立、修改待報價/待審核的單並送審。",
+    "sales": "只能查詢自己的單據,看不到成本與毛利;可建立、修改自己待報價/待審核的單並送審。",
+}
+
+
+def get_current_user(tool_context: ToolContext) -> dict:
+    """查詢目前使用者的姓名與角色(業務/經理/主管)以及可查看的範圍。被問到「我是誰」「我的身分」「我能看什麼」時使用。"""
+    def fn(db, user):
+        return {"name": user.name, "username": user.username, "role": ROLE_NAMES.get(user.role, user.role),
+                "scope": ROLE_SCOPE.get(user.role, "")}
+    return _run("get_current_user", tool_context, {}, fn)
+
+
+def search_products(keyword: str, tool_context: ToolContext) -> dict:
+    """依關鍵字(商品名或別名,例如「支架」「端子」)搜尋商品。
+    matched=true 且只有一筆:可直接使用;有多筆:回傳最多 5 筆候選,請讓使用者選。
+    matched=false:沒有這個商品,all_products 是全部商品名稱,請告知找不到並讓使用者從中選擇。"""
+    def fn(db, user):
+        rows = product_search(keyword, db, user)
+        if rows:
+            if len(rows) > 1:
+                _offer("product", rows[:5])
+            return {"matched": True, "products": rows[:5], "count": len(rows)}
+        everything = product_search("", db, user)
+        _offer("product", everything)
+        return {"matched": False, "count": 0, "all_products": [{"id": r["id"], "name": r["name"]} for r in everything]}
+    return _run("search_products", tool_context, {"keyword": keyword}, fn)
+
+
+def search_customers(keyword: str, tool_context: ToolContext) -> dict:
+    """依名稱關鍵字搜尋客戶。建立報價單需要客戶 ID。
+    matched=false:沒有這個客戶,all_customers 是全部客戶名稱,請告知找不到並讓使用者從中選擇。"""
+    def fn(db, user):
+        rows = [customer_out(c) for c in db.scalars(select(Customer).where(Customer.is_deleted.is_(False)).order_by(Customer.name))]
+        k = keyword.strip().lower()
+        hit = [r for r in rows if k and k in r["name"].lower()]
+        if hit:
+            if len(hit) > 1:
+                _offer("customer", hit[:5])
+            return {"matched": True, "customers": hit[:5], "count": len(hit)}
+        _offer("customer", rows)
+        return {"matched": False, "count": 0, "all_customers": [{"id": r["id"], "name": r["name"]} for r in rows]}
+    return _run("search_customers", tool_context, {"keyword": keyword}, fn)
+
+
+def get_today_prices(tool_context: ToolContext) -> dict:
+    """查今日五種金屬(金、銀、銅、鐵、鎢)價格與漲跌幅,單位為新台幣/公克。"""
+    return _run("get_today_prices", tool_context, {}, lambda db, user: {"prices": prices_today(db, user)})
+
+
+def create_order(customer_id: int, items: list[OrderLine], tool_context: ToolContext) -> dict:
+    """建立報價單(狀態:待報價)。customer_id 與每個 product_id 都必須是已確認的 ID。
+    金額由系統依當日價格計算,不要自己算。"""
+    def fn(db, user):
+        body = OrderIn(customer_id=customer_id, items=[i.model_dump() for i in items], source="ai", raw_input=raw_input.get())
+        return _card(orders.create_order(body, db, user))
+    return _run("create_order", tool_context, {"customer_id": customer_id, "items": [i.model_dump() for i in items]}, fn)
+
+
+def _all_orders(db, user, q=None, status=None, date_from=None, date_to=None) -> list[dict]:
+    """透過既有的列表 API 取出全部符合的單據(業務只會拿到自己的單)。"""
+    d1 = date.fromisoformat(date_from) if date_from else None
+    d2 = date.fromisoformat(date_to) if date_to else None
+    rows, page = [], 1
+    while True:
+        res = orders.list_orders(q=q, status=status, date_from=d1, date_to=d2, page=page, page_size=100, db=db, user=user)
+        rows += res["items"]
+        if len(rows) >= res["total"] or not res["items"]:
+            return rows
+        page += 1
+
+
+def search_orders(tool_context: ToolContext, keyword: str | None = None, status: str | None = None,
+                  date_from: str | None = None, date_to: str | None = None) -> dict:
+    """列出單據(最多 20 筆,新的在前)。keyword 可搜單號、客戶、業務、商品名稱;
+    status 可為 待報價/待審核/已下單/生產中/已完成/已拒絕/已取消;日期格式 YYYY-MM-DD(以建立日期計)。
+    業務只會看到自己的單。"""
+    def fn(db, user):
+        rows = _all_orders(db, user, keyword, status, date_from, date_to)
+        keep = ("id", "order_no", "status", "customer_name", "sales_name", "total_amount", "created_at")
+        return {"count": len(rows), "orders": [{k: r[k] for k in keep} for r in rows[:20]],
+                "note": "超過 20 筆只列最新 20 筆" if len(rows) > 20 else ""}
+    return _run("search_orders", tool_context, {"keyword": keyword, "status": status, "date_from": date_from, "date_to": date_to}, fn)
+
+
+def order_stats(tool_context: ToolContext, group_by: str = "customer", status: str | None = None,
+                date_from: str | None = None, date_to: str | None = None) -> dict:
+    """統計單據數量與金額。group_by 為 customer(依客戶)或 status(依狀態);可用 status、日期區間(YYYY-MM-DD)篩選。
+    依客戶分組時另附各狀態張數。金額已由系統加總,直接引用,不要自己計算。業務只會統計到自己的單。"""
+    def fn(db, user):
+        if group_by not in ("customer", "status"):
+            return {"error": "group_by 只能是 customer 或 status"}
+        rows = _all_orders(db, user, None, status, date_from, date_to)
+        key = "customer_name" if group_by == "customer" else "status"
+        groups: dict[str, dict] = {}
+        for r in rows:
+            g = groups.setdefault(r[key], {"name": r[key], "count": 0, "total": Decimal(0), "by_status": {}})
+            g["count"] += 1
+            g["total"] += Decimal(str(r["total_amount"]))
+            g["by_status"][r["status"]] = g["by_status"].get(r["status"], 0) + 1
+        result = sorted(groups.values(), key=lambda g: -g["count"])
+        for g in result:
+            g["total_amount"] = float(g.pop("total"))
+            if group_by == "status":
+                g.pop("by_status")
+        return {"group_by": group_by, "order_count": len(rows),
+                "total_amount": float(sum((Decimal(str(r["total_amount"])) for r in rows), Decimal(0))), "groups": result}
+    return _run("order_stats", tool_context, {"group_by": group_by, "status": status, "date_from": date_from, "date_to": date_to}, fn)
+
+
+def get_order(order_id: int, tool_context: ToolContext) -> dict:
+    """查詢既有單據(含明細與狀態)。order_id 是單據 ID(不是單號)。"""
+    return _run("get_order", tool_context, {"order_id": order_id}, lambda db, user: _card(orders.get_order(order_id, db, user)))
+
+
+def update_order_item(order_id: int, item_id: int, tool_context: ToolContext, qty: int | None = None, unit_price: float | None = None) -> dict:
+    """修改單據明細的數量或單價(只限待報價、待審核)。改數量時系統會重算建議單價。item_id 取自 get_order / create_order 的 items。"""
+    def fn(db, user):
+        body = ItemPatch(qty=qty, unit_price=unit_price)
+        return _card(orders.patch_item(order_id, item_id, body, db, user))
+    return _run("update_order_item", tool_context, {"order_id": order_id, "item_id": item_id, "qty": qty, "unit_price": unit_price}, fn)
+
+
+def submit_order(order_id: int, tool_context: ToolContext) -> dict:
+    """送審:待報價 → 待審核,並通知經理。只有使用者明確表示「客戶要買」或「送審」時才可呼叫。"""
+    def fn(db, user):
+        bg = BackgroundTasks()
+        result = orders.submit(order_id, bg, db, user)
+        for t in bg.tasks:  # 寄通知信(沒設定 SMTP 時只寫 log)
+            t.func(*t.args, **t.kwargs)
+        return _card(result)
+    return _run("submit_order", tool_context, {"order_id": order_id}, fn)
+
+
+TOOLS = [get_current_user, search_products, search_customers, get_today_prices, create_order, get_order, search_orders, order_stats, update_order_item, submit_order]

@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 465
     timezone: str = "Asia/Taipei"
+    google_api_key: str = ""  # AI 助理(Gemini);留空則 /api/chat 回 503
 
 
 settings = Settings()
