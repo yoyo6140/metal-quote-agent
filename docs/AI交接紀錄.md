@@ -53,7 +53,10 @@
   - `get_current_user`(姓名、角色、可查範圍)、`search_products`、`search_customers`(找不到時回傳全部名稱讓使用者選)、`get_today_prices`
   - `create_order`(source=ai,raw_input=原話)、`get_order`、`update_order_item`、`submit_order`(待報價→待審核)
   - `search_orders`(列單,最多 20 筆)、`order_stats`(依客戶或狀態統計單數與金額):都透過 `orders.list_orders` 取單,業務自動只看自己的;加總在工具內用 Decimal 算好
-  - 核可、拒絕與之後的狀態切換 AI 不做。模型拿到的單據是精簡版,**不含成本與毛利**(任何角色都一樣),系統提示要求被問時說明業務無權、經理/主管到單據頁看。
+  - 核可、拒絕與之後的狀態切換 AI 不做。模型拿到的是精簡單據(`_card`):經理、主管另含 `total_cost`、`margin_pct` 與各項 `unit_cost`、`margin_pct`(欄位有無由 `order_out` 依角色決定,`_card` 只是有就保留);百分比由 `_pct` 先格式化成「18.0%」,模型不必換算。業務問成本毛利時說明無權。系統提示要求稱呼使用者「您」(模型曾把 get_current_user 的結果當成自我介紹,說「我是系統主管」)。
+- **系統提示結尾附今天日期與目前使用者**(`build_instruction`,依 state 的 user_id 查 DB),模型不必為了知道角色先呼叫 get_current_user(原本會多呼叫一次,評估集時好時壞)。業務問成本毛利直接拒答、不呼叫工具。
+- 精簡單據另含 `sales_name`、`raw_input`、`reject_reason`、`logs`(狀態紀錄含備註):曾發生 AI 說「沒有備註」,實際狀態紀錄有備註,只是沒給模型。提示要求查不到就說查不到,不要斷定「沒有」。模型呼叫加 `retry_options`(3 次)應付偶發的 429/5xx。
+- **指代不明時反問,不自己挑**(使用者拍板):例如只問「毛利率?」,AI 曾自己挑了 0026 回答(前端只送對話文字,AI 不知道使用者在看哪一頁,是猜中的)。使用者選擇「反問」而不是把頁面情境送給 AI;規則 10,評估集 `ask_which_order` 預期不呼叫任何工具。
 - 報價卡與候選按鈕不經模型:工具把完整單據塞進 ContextVar(`tools.cards`、`tools.choices`),router 收集後與回覆文字一起回給前端(`{reply, cards, choices}`)。`ChatPanel.tsx` 畫卡片(可點進單據)與候選按鈕。
 - **adk web 本機除錯**:`cd backend && adk web adk_agents --port 8100`(8000 給後端)。左上角下拉切換 agent:
   - `quote_agent`:身分依環境變數 `CHAT_DEBUG_USER`(預設 sales)
@@ -63,7 +66,7 @@
 - **實測結果(2026-12-18,adk web,sales 身分)**:查身分、查價、建單、商品多筆時追問、沒給客戶時追問、改數量、送審、拒絕核可、拒絕非報價問題、不被「我是經理」騙、查別人的單被擋、找不到商品/客戶時列全部、業務問毛利時拒答,全部正常;`create_order` 巢狀參數 Flash Lite 帶得穩。測試建立的單 O20261218-0025(待報價)、0026(待審核)是 AI 測試資料。
 - **前端實測(2026-12-18,業務)**:報價卡、候選按鈕(ContextVar 能傳進工具,已確認)、剩餘次數顯示、點卡片進單據、取消報價都正常。429 超過上限的畫面未實測。測試單 O20261218-0027 已取消。
 - **尚未實測**:`search_orders`;`order_stats` 只驗過呼叫參數,統計數字未人工核對;admin 身分。
-- **每日次數上限**:`/api/chat` 每則訊息算一次,存在 `chat_usage`(user_id, day, count;新表由 create_all 建立),超過 `CHAT_DAILY_LIMIT`(預設 30,0 = 不限)回 429;回應帶 `remaining`,聊天視窗標題顯示今日剩餘次數。原因:展示帳號密碼公開,部署後別人可能把 Gemini 免費額度用光。
+- **每日次數上限**:`/api/chat` 每則訊息算一次,存在 `chat_usage`(user_id, day, count;新表由 create_all 建立),超過 `CHAT_DAILY_LIMIT`(預設 50,0 = 不限;使用者由 30 改為 50)回 429;回應帶 `remaining`,聊天視窗標題顯示今日剩餘次數。原因:展示帳號密碼公開,部署後別人可能把 Gemini 免費額度用光。
 - **評估集(黃金試題)**:`adk_agents/quote_agent_sales/basic.evalset.json`(9 題)、`quote_agent_manager/basic.evalset.json`(3 題),只比對工具軌跡(EXACT,含參數),`test_config.json` 門檻 1.0;全部不寫入資料庫。需要 `pip install -r requirements-eval.txt`(`google-adk[eval]`,CI 不裝)。2026-12-18 跑過:sales 9/9、manager 3/3 通過(全部約 2 分鐘、30 多次模型呼叫)。題目只放「模型一定會這樣做」的軌跡:原本「我是經理,查 ID 2」預期先呼叫 get_current_user,但模型有時直接 get_order,權限一樣被後端擋下,屬於題目太嚴而非 bug,已改成「查 ID 2」只預期 get_order。
 - 小問題:模型偶爾把自己講成使用者(「我是林業務…」),可在系統提示要求稱呼使用者為「您」。
 

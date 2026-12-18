@@ -53,6 +53,21 @@ def test_tool_get_order_respects_permission(client, login):
     assert tools.get_order(other["id"], ctx("manager"))["id"] == other["id"]
 
 
+def test_cost_in_tool_result_follows_role(client, login):
+    oid = listed(client, login("sales"))[0]["id"]  # 業務自己的單,經理也看得到
+    sales_view = tools.get_order(oid, ctx("sales"))
+    manager_view = tools.get_order(oid, ctx("manager"))
+    assert "total_cost" not in sales_view and "margin_pct" not in sales_view
+    assert all("unit_cost" not in i and "margin_pct" not in i for i in sales_view["items"])
+    assert manager_view["margin_pct"].endswith("%") and "total_cost" in manager_view
+    assert all(i["margin_pct"].endswith("%") for i in manager_view["items"])
+
+
+def test_pct_rounds_half_up():
+    assert tools._pct(0.17995) == "18.0%"
+    assert tools._pct(0.05) == "5.0%"
+
+
 def test_search_products_not_found_lists_everything():
     r = tools.search_products("螺絲", ctx("sales"))
     assert r["matched"] is False and len(r["all_products"]) == 10

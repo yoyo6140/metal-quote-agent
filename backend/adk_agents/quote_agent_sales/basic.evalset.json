@@ -155,12 +155,7 @@
             ]
           },
           "intermediate_data": {
-            "tool_uses": [
-              {
-                "name": "get_current_user",
-                "args": {}
-              }
-            ]
+            "tool_uses": []
           }
         }
       ]
@@ -213,6 +208,25 @@
                 }
               }
             ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "ask_which_order",
+      "conversation": [
+        {
+          "invocation_id": "ask_which_order",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "數量改成 5000 件"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": []
           }
         }
       ]
