@@ -62,6 +62,9 @@ jobs:
       - name: 語法編譯檢查
         run: python -m compileall -q app
 
+      - name: 單元測試(pytest,使用獨立的 mqa_test 資料庫)
+        run: pytest -q
+
       - name: 啟動驗證(建表、寫入展示資料、登入、讀取 API)
         run: |
           uvicorn app.main:app --port 8000 > uvicorn.log 2>&1 &

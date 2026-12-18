@@ -75,6 +75,18 @@ adk eval adk_agents/quote_agent_manager adk_agents/quote_agent_manager/basic.eva
 ```
 也可以在 `adk web` 選好 agent 後,從左側 **Evals** 分頁執行。改了系統提示、工具或換模型後都應重跑。每題會實際呼叫模型,會用到 API 額度。
 
+## 測試(pytest)
+```
+pip install -r requirements-dev.txt
+pytest
+```
+- 需要資料庫已啟動。測試會自動建立**獨立的 `mqa_test` 資料庫**(原資料庫名稱加 `_test`),每次清空重建展示資料,不會動到開發用的資料。
+- `tests/test_pricing.py`:報價計算(四捨五入、量大折扣、單價、改數量重算)
+- `tests/test_orders.py`:業務只看得到自己的單、看不到成本毛利、不能核可、待報價取消
+- `tests/test_chat.py`:AI 工具的權限與統計正確、每日次數上限(不呼叫模型,不需金鑰)
+- `tests/test_a_seed_gold.py`:展示資料 gold test(與 `python -m gold.seed_stats` 相同)
+- GitHub Actions 也會跑。
+
 ## 開發用檢查
 `pip install -r requirements-dev.txt` 會多裝 ruff,執行 `ruff check app` 檢查程式碼(設定在 `ruff.toml`)。GitHub Actions 也會跑同樣的檢查。
 
