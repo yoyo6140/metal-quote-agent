@@ -10,18 +10,22 @@ from zoneinfo import ZoneInfo
 from decimal import Decimal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..config import settings as app_settings
-from ..db import get_db
-from ..deps import current_user, manager_up
-from ..models import Customer, Order, OrderItem, OrderStatusLog, Product, User
-from ..serializers import order_out
-from ..services import pricing
-from ..services.clock import today_tw
-from ..services.notify import bg_send, manager_emails
+from ..common.clock import today_tw
+from ..common.config import settings as app_settings
+from ..common.db import get_db
+from ..common.deps import current_user, manager_up
+from ..customer.model import Customer
+from ..price.service import latest_prices
+from ..product.model import Product
+from ..setting.service import get_settings
+from ..user.model import User
+from . import pricing
+from .model import Order, OrderItem, OrderStatusLog
+from .notify import bg_send, manager_emails
+from .schema import ItemPatch, OrderIn, RejectIn, StatusIn, order_out
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 D = Decimal
@@ -46,7 +50,7 @@ def load_order(db: Session, oid: int, user: User) -> Order:
 
 
 def threshold(db: Session) -> Decimal:
-    return D(pricing.get_settings(db)["alert_threshold"])
+    return D(get_settings(db)["alert_threshold"])
 
 
 def out(db: Session, o: Order, user: User) -> dict:
@@ -68,27 +72,14 @@ def recipients(db: Session, o: Order, with_customer: bool = True) -> list[str]:
     return to
 
 
-class ItemIn(BaseModel):
-    product_id: int
-    qty: int = Field(gt=0)
-
-
-class OrderIn(BaseModel):
-    customer_id: int
-    notify_customer: bool = False
-    items: list[ItemIn] = Field(min_length=1)
-    source: str = "manual"
-    raw_input: str | None = None
-
-
 @router.post("")
 def create_order(body: OrderIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """新增報價單(狀態:待報價)。金額由後端依當日價格計算並鎖價。"""
     cust = db.get(Customer, body.customer_id)
     if not cust:
         raise HTTPException(404, "找不到客戶")
-    st = pricing.get_settings(db)
-    prices = pricing.latest_prices(db, today_tw())
+    st = get_settings(db)
+    prices = latest_prices(db, today_tw())
     if not prices:
         raise HTTPException(409, "尚無金屬價格,請先更新價格")
     o = Order(order_no="TMP", sales_id=user.id, customer_id=cust.id, source=body.source, raw_input=body.raw_input,
@@ -159,11 +150,6 @@ def get_order(oid: int, db: Session = Depends(get_db), user: User = Depends(curr
     return out(db, load_order(db, oid, user), user)
 
 
-class ItemPatch(BaseModel):
-    qty: int | None = Field(default=None, gt=0)
-    unit_price: Decimal | None = Field(default=None, gt=0)
-
-
 @router.patch("/{oid}/items/{item_id}")
 def patch_item(oid: int, item_id: int, body: ItemPatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
     o = load_order(db, oid, user)
@@ -177,7 +163,7 @@ def patch_item(oid: int, item_id: int, body: ItemPatch, db: Session = Depends(ge
     if body.qty is not None and body.qty != it.qty:
         it.qty = body.qty
         # 改數量:依新數量重算建議單價(沿用鎖定的成本與基準毛利)
-        disc = pricing.volume_discount(it.qty, pricing.get_settings(db))
+        disc = pricing.volume_discount(it.qty, get_settings(db))
         it.volume_discount = disc
         it.system_unit_price = pricing.q(it.total_cost / (1 - (it.base_margin - disc)), "0.01")
         it.final_unit_price = it.system_unit_price
@@ -218,10 +204,6 @@ def approve(oid: int, bg: BackgroundTasks, db: Session = Depends(get_db), user: 
     return out(db, o, user)
 
 
-class RejectIn(BaseModel):
-    reason: str = Field(min_length=1)
-
-
 @router.post("/{oid}/reject")
 def reject(oid: int, body: RejectIn, bg: BackgroundTasks, db: Session = Depends(get_db), user: User = Depends(manager_up)):
     """拒絕:待審核 → 已拒絕(終點),需填原因,只通知業務。"""
@@ -234,11 +216,6 @@ def reject(oid: int, body: RejectIn, bg: BackgroundTasks, db: Session = Depends(
     db.commit()
     bg.add_task(bg_send, [o.sales.email], f"[已拒絕] {o.order_no}", f"{user.name} 拒絕了 {o.order_no}。原因:{reason}", log.id)
     return out(db, o, user)
-
-
-class StatusIn(BaseModel):
-    status: str
-    note: str | None = None
 
 
 @router.patch("/{oid}/status")

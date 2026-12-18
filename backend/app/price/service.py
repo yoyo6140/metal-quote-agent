@@ -8,7 +8,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Material, MaterialPrice
+from .model import Material, MaterialPrice
 
 log = logging.getLogger("prices")
 D = Decimal
@@ -112,3 +112,14 @@ def set_manual_price(db: Session, material: Material, on: date, price: Decimal) 
     row.change_pct = _change(price, prev)
     db.commit()
     return row
+
+
+def latest_prices(db: Session, on: date | None = None) -> dict[int, MaterialPrice]:
+    """每種金屬取不晚於 on 的最新一筆價格。"""
+    stmt = select(MaterialPrice).order_by(MaterialPrice.material_id, MaterialPrice.price_date.desc())
+    if on:
+        stmt = stmt.where(MaterialPrice.price_date <= on)
+    out: dict[int, MaterialPrice] = {}
+    for p in db.scalars(stmt):
+        out.setdefault(p.material_id, p)
+    return out

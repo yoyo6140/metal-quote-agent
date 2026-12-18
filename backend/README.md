@@ -45,12 +45,15 @@ python -m uvicorn app.main:app --port 8000
 
 ## 目錄
 - `app/main.py`:應用程式入口、排程
-- `app/models.py`:資料表
-- `app/routers/`:API 端點(auth、products、orders、customers、prices、admin)
-- `app/services/pricing.py`:報價計算引擎(所有金額只在這裡算)
-- `app/services/prices.py`:每日抓價與手動價格
-- `app/services/email.py`、`notify.py`:Email 通知
-- `app/serializers.py`:依角色決定回傳欄位(sales 不含成本與毛利)
+依「功能」分資料夾,每個功能自己包 `model.py`(資料表)、`schema.py`(輸入驗證與回傳格式)、`router.py`(API 端點),需要時再加 `service.py` 等:
+- `app/common/`:共用,不屬於任何單一功能(`config`、`db`、`security`、`deps` 權限與登入、`clock`、`email`)
+- `app/auth/`、`user/`、`customer/`:登入、使用者管理、客戶
+- `app/product/`:商品、配料、別名(含管理端商品維護)
+- `app/price/`:金屬與每日價格;`service.py` 負責抓價與手動價格(含管理端)
+- `app/setting/`:定價設定(警示門檻、數量折扣級距)
+- `app/order/`:報價與訂單合一;`pricing.py` 是報價計算引擎(所有金額只在這裡算),`schema.py` 依角色決定回傳欄位(sales 不含成本與毛利),`notify.py` 寄 Email 通知
+- `app/overview/`:總覽統計與通知(已讀未讀)
+- `app/main.py`(啟動與排程)、`app/seed.py`(建表與展示資料)
 - `app/seed.py`:展示資料,也可單獨執行 `python -m app.seed`
 
 ## 開發用檢查

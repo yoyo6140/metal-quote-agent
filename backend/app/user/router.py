@@ -1,29 +1,19 @@
 """使用者管理。admin 可新增、編輯經理與業務;manager 只能新增、編輯業務;不能新增 admin。"""
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..db import get_db
-from ..deps import manager_up
-from ..models import User
-from ..security import hash_password
-from ..serializers import user_out
+from ..common.db import get_db
+from ..common.deps import manager_up
+from ..common.security import hash_password
+from .model import User
+from .schema import UserIn, user_out
 
 router = APIRouter(prefix="/api/admin/users", tags=["users"])
 
 # 每個角色能管理(新增、編輯、刪除)的對象角色
 MANAGEABLE = {"admin": {"manager", "sales"}, "manager": {"sales"}}
-
-
-class UserIn(BaseModel):
-    name: str = Field(min_length=1)
-    username: str = Field(min_length=2, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
-    email: str | None = None
-    role: str = Field(pattern="^(manager|sales)$")
-    is_active: bool = True
-    password: str | None = Field(default=None, min_length=6)
 
 
 def check_target(me: User, role: str) -> None:

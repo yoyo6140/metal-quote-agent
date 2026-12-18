@@ -1,21 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..db import get_db
-from ..deps import current_user
-from ..models import Customer, User
-from ..serializers import customer_out
+from ..common.db import get_db
+from ..common.deps import current_user
+from ..user.model import User
+from .model import Customer
+from .schema import CustomerIn, customer_out
 
 router = APIRouter(prefix="/api/customers", tags=["customers"])
-
-
-class CustomerIn(BaseModel):
-    name: str
-    email: str | None = None
-    phone: str | None = None
-    note: str | None = None
 
 
 @router.get("")

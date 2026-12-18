@@ -3,10 +3,16 @@ from decimal import Decimal as D
 
 from sqlalchemy import select
 
-from .db import Base, SessionLocal, engine
-from .models import Customer, Material, Product, ProductAlias, ProductMaterial, User
-from .security import hash_password
-from .services.prices import SEED_MATERIALS
+from .common.db import Base, SessionLocal, engine
+from .common.security import hash_password
+from .customer.model import Customer
+from .order import model as _order_model  # noqa: F401  確保所有資料表都已註冊,create_all 才會建立
+from .overview import model as _overview_model  # noqa: F401
+from .price.model import Material
+from .price.service import SEED_MATERIALS
+from .product.model import Product, ProductAlias, ProductMaterial
+from .setting import model as _setting_model  # noqa: F401
+from .user.model import User
 
 # (名稱, 1 件各金屬用幾公克, 損耗率, 加工費/件, 基準毛利率, 別名)
 PRODUCTS = [

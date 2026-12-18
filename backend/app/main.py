@@ -7,13 +7,20 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
-from .config import settings
-from .db import SessionLocal
-from .models import MaterialPrice
-from .routers import admin, auth, customers, orders, overview, prices, products, users
+from .auth import router as auth
+from .common.clock import today_tw
+from .common.config import settings
+from .common.db import SessionLocal
+from .customer import router as customer
+from .order import router as order
+from .overview import router as overview
+from .price import router as price
+from .price.model import MaterialPrice
+from .price.service import refresh_prices
+from .product import router as product
 from .seed import seed
-from .services.clock import today_tw
-from .services.prices import refresh_prices
+from .setting import router as setting
+from .user import router as user
 
 log = logging.getLogger("app")
 
@@ -41,8 +48,9 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Metal Quote Agent", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
                    allow_methods=["*"], allow_headers=["*"])
-for r in (auth, products, customers, orders, overview, prices, admin, users):
-    app.include_router(r.router)
+for r in (auth.router, user.router, customer.router, product.router, product.admin_router, price.router, price.admin_router,
+          setting.router, order.router, overview.router):
+    app.include_router(r)
 
 
 @app.get("/api/health")
