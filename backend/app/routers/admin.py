@@ -174,8 +174,8 @@ def update_user(uid: int, body: UserIn, me: User = Depends(admin_only), db: Sess
     u = db.get(User, uid)
     if not u:
         raise HTTPException(404, "找不到使用者")
-    if u.id == me.id and (body.role != "admin" or not body.is_active):
-        raise HTTPException(409, "不能停用自己或降低自己的角色")
+    if u.role == "admin" and (body.role != "admin" or not body.is_active):
+        raise HTTPException(409, "不能停用自己或降低自己的角色" if u.id == me.id else "不能停用或降級其他管理員")
     u.name, u.username, u.email, u.role, u.is_active = body.name, body.username, (body.email or '').strip() or None, body.role, body.is_active
     if body.password:
         u.password_hash = hash_password(body.password)

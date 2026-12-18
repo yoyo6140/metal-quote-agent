@@ -24,6 +24,8 @@
 - **商品配料直接記公克數**(`product_materials.grams` = 1 件用幾公克),沒有「每件重量」和「比例」。
 - **匯率寫死 1 美元 = 30 新台幣**(`services/prices.py` 的 `USD_TWD`),沒有設定入口。
 - 金額只在後端 `services/pricing.py` 計算,Decimal + ROUND_HALF_UP;sales 的回傳資料不含成本與毛利(`serializers.py`)。
+- **管理員之間不能互相停用或降級**(`PUT /api/admin/users/{id}`:目標是 admin 時,不可改角色或停用,自己也一樣)。刪除其他管理員未限制。
+- **總覽頁**(`/overview`,登入後預設頁):當月訂單數與總金額(只算已下單以後的單據,以建立日期的台灣時間月份計)、五張狀態卡(待審核/已下單/生產中/已出貨/已完成=「已交付」)、通知一覽(取 `order_status_logs`,每頁 10 筆)。後端 `routers/overview.py`,前端 `pages/Overview.tsx`;業務只看到自己的單據。尚未實機驗證(僅 build 通過)。
 - 介面:確認/刪除/取消/核可/送審/切換狀態/覆蓋價格一律彈窗確認(`components/confirm.tsx` 的 `useConfirm`);新增、編輯使用者與商品用彈窗;訂單列表每頁 12 筆,有搜尋、日期區間、狀態篩選;價格走勢圖已移除(後端 history API 保留);登入頁可顯示密碼;按鈕統一手指游標。
 
 ## 待決與未做
