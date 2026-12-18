@@ -5,11 +5,11 @@ from .model import User
 
 class UserIn(BaseModel):
     name: str = Field(min_length=1)
-    username: str = Field(min_length=2, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
+    username: str = Field(min_length=4, max_length=12, pattern=r"^[A-Za-z0-9_.-]+$")
     email: str | None = None
     role: str = Field(pattern="^(manager|sales)$")
     is_active: bool = True
-    password: str | None = Field(default=None, min_length=6)
+    password: str | None = Field(default=None, min_length=4, max_length=12)
 
 
 def user_out(u: User) -> dict:

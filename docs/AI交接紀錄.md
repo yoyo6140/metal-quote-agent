@@ -17,20 +17,23 @@
 - 展示帳號(密碼 `demo1234`):帳號 `admin`、`manager`、`sales`。完整步驟見各層 README。
 
 ## 已確定的設計決策(都是使用者拍板)
-- **報價與訂單是同一張單**(`orders` / `order_items`,沒有 quotes 表)。流程:待報價 → 待審核 → 已下單 → 生產中 → 已出貨(終點,已移除「已交付」狀態);另有已拒絕、已取消兩個終點。
+- **報價與訂單是同一張單**(`orders` / `order_items`,沒有 quotes 表)。流程:待報價 → 待審核 → 已下單 → 生產中 → 已完成(終點,已移除「已交付」狀態);另有已拒絕、已取消兩個終點。
   - 業務手動按「確認要買」送審;經理核可即下單;拒絕要填原因且是終點。
-  - 待報價、待審核可改單價與數量,核可後鎖定。已出貨後不可取消。新增單據時就要選客戶。
+  - 待報價、待審核可改單價與數量,核可後鎖定。已完成後不可取消。新增單據時就要選客戶。
 - **帳號與信箱分開**:`users.username` 是登入帳號,`email` 選填、只用來收通知。
 - **商品配料直接記公克數**(`product_materials.grams` = 1 件用幾公克),沒有「每件重量」和「比例」。
 - **匯率寫死 1 美元 = 30 新台幣**(`price/service.py` 的 `USD_TWD`),沒有設定入口。
 - 金額只在後端 `order/pricing.py` 計算,Decimal + ROUND_HALF_UP;sales 的回傳資料不含成本與毛利(`order/schema.py`)。
 - **帳號管理權限階層**(`user/router.py` 的 `MANAGEABLE`,前端 `api.ts` 的 `manageable` 要同步):admin 只能新增/編輯/刪除經理與業務,**不能新增 admin**,也不能編輯其他 admin 與自己;manager 只能管理業務(「系統管理」只看到「使用者」分頁,看不到價格/商品/規則);sales 看不到「系統管理」。改角色時,目標角色也要在可管理範圍內(不能升級成 admin)。admin 看得到全部使用者列(admin 列僅供檢視),manager 只看到業務。唯一的 admin 是種子帳號。
-- **總覽頁**(`/overview`,登入後預設頁):當月訂單數與總金額(只算已下單以後的單據,以建立日期的台灣時間月份計)、四張狀態卡(待審核/已下單/生產中/已出貨)、通知一覽(取 `order_status_logs`,每頁 10 筆)。後端 `overview/router.py`,前端 `pages/Overview.tsx`;業務只看到自己的單據。尚未實機驗證(僅 build 通過)。
+- **總覽頁**(`/overview`,登入後預設頁):當月訂單數與總金額(只算已下單以後的單據,以建立日期的台灣時間月份計)、四張狀態卡(待審核/已下單/生產中/已完成)、通知一覽(取 `order_status_logs`,每頁 10 筆)。後端 `overview/router.py`,前端 `pages/Overview.tsx`;業務只看到自己的單據。尚未實機驗證(僅 build 通過)。
 - **通知已讀/未讀**:新表 `notification_reads`(user_id, log_id,新表由 `create_all` 自動建,不需 ALTER)。未讀 = 自己看得到、沒已讀紀錄、且不是自己做的操作。總覽通知列未讀有紅點、整列點擊即已讀;右上角鈴鐺(`components/NotificationBell.tsx`)顯示未讀數與最新 5 筆,每 30 秒輪詢,點項目標已讀並進該單。API:`GET /api/overview/notifications[/unread]`、`POST /api/overview/notifications/{id}/read`。未實機驗證。
 - **AI 對話視窗(僅版面,尚未接 AI)**:`components/ChatPanel.tsx`,導覽列最右的對話按鈕開關,右側面板(桌面推開內容、手機全螢幕);開關存 localStorage(`mqa_chat_open`),訊息放在 `App.tsx` 的 `Shell` 狀態(換頁不會消失、重新整理會清空)。送出只會得到固定回覆 `STUB_REPLY`。為了讓面板與內容各自捲動,`Shell` 改為 `h-screen` 且內容區自己 `overflow-y-auto`(不再是整頁捲動)。接 AI 時:換掉 `sendChat`,後端 `/api/chat` 無狀態、前端每次帶整段對話;工具要沿用角色權限(業務不可見成本、毛利)。
 - **AI 助理範圍(使用者拍板,第二階段尚未實作)**:所有角色都能使用對話視窗,回答與可查資料依登入者角色過濾(sales 只看自己的單、看不到成本與毛利;manager、admin 可查全部單據)。AI 可以**建立報價單、修改報價單**(僅限待報價、待審核,即現有 `EDITABLE`);**核可之後的一切(含狀態切換)交由人工手動**;也要能回答報價相關資訊(商品、價格、試算等)。工具一律走既有的權限與計算邏輯(`order/pricing.py`),不得另開捷徑。**AI 可以送審**(待報價→待審核);**不做串流**(等完整回應再顯示)。後端資料夾改採「功能分類」,共用程式放 `common`。
 - **後端資料夾採「功能分類」**(使用者拍板):`app/<功能>/` 各自有 `model.py`、`schema.py`、`router.py`(必要時 `service.py`),共用放 `app/common/`。功能有 `auth`、`user`、`customer`、`product`、`price`、`setting`、`order`、`overview`,之後的 AI 對話放 `chat/`。管理端端點(網址 `/api/admin/...`)跟著功能走,在各自 router 的 `admin_router`。啟動 `python -m uvicorn app.main:app` 不變。新增資料表要在 `seed.py` 確保被 import,`create_all` 才會建。
 - **已下單之後只有 manager、admin 能推進流程**(`PATCH /api/orders/{id}/status` 用 `manager_up`;sales 拿到的 `next_statuses` 為空,畫面改顯示說明)。推進/送審/核可/拒絕的按鈕在單據詳情頁靠右。
+- **新增/編輯報價單即時試算(使用者拍板:不含損耗率)**:`POST /api/orders/preview`(新增表單)與 `POST /api/orders/{id}/preview`(單據編輯,帶尚未儲存的數量/單價)不寫入,回傳每列售價、折扣、小計與整張單合計;**經理/主管**另有成本、毛利率與原物料用量(各金屬公克數,不含損耗),業務看不到。計算邏輯在 `order/service.py`(`build_item`、`edit_item`、`summarize`),建單、改單、試算共用,前端不自己算金額。前端:`OrderNew.tsx`、`OrderDetail.tsx`(輸入停頓後試算)。尚未實機驗證。
+- **狀態「已出貨」已改名為「已完成」**(使用者要求,流程終點);資料庫的 `orders.status` 與 `order_status_logs` 的舊值已用 SQL 改成「已完成」。之後若有舊資料庫,要手動 `UPDATE ... SET status='已完成' WHERE status='已出貨'`(含 logs 的 from_status、to_status)。
+- **帳號、密碼長度皆為 4~12 個字**(使用者拍板;登入與新增/編輯使用者都檢查,前端 `Login.tsx`、`Admin.tsx`,後端 `auth/schema.py`、`user/schema.py`)。展示帳號 admin、sales(5 字)、manager(7 字)與密碼 demo1234(8 字)都符合。經理新增使用者時,角色下拉只有「業務」且為停用狀態(`Select` 新增 `disabled`)。
 - 介面:確認/刪除/取消/核可/送審/切換狀態/覆蓋價格一律彈窗確認(`components/confirm.tsx` 的 `useConfirm`);新增、編輯使用者與商品用彈窗;訂單列表每頁 12 筆,有搜尋、日期區間、狀態篩選;價格走勢圖已移除(後端 history API 保留);登入頁可顯示密碼;按鈕統一手指游標。
 
 ## 待決與未做
