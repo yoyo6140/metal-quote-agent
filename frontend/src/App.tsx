@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom'
-import { roleName } from './api'
+import { api, roleName } from './api'
 import { ConfirmProvider } from '@/components/confirm'
-import { ChatPanel, STUB_REPLY, type ChatMsg } from '@/components/ChatPanel'
+import { ChatPanel, type ChatMsg } from '@/components/ChatPanel'
 import { NotificationBell } from '@/components/NotificationBell'
 import { AuthProvider, useAuth } from './auth'
 import Admin from './pages/Admin'
@@ -21,9 +21,19 @@ function Shell() {
   const [chatOpen, setChatOpen] = useState(() => localStorage.getItem('mqa_chat_open') === '1')
   const [chat, setChat] = useState<ChatMsg[]>([])
   const toggleChat = (v: boolean) => { setChatOpen(v); localStorage.setItem('mqa_chat_open', v ? '1' : '0') }
-  const sendChat = (text: string) => {
-    setChat(c => [...c, { role: 'user', text }])
-    setTimeout(() => setChat(c => [...c, { role: 'assistant', text: STUB_REPLY }]), 400)
+  const [chatBusy, setChatBusy] = useState(false)
+  // 後端無狀態:每次帶整段對話(只送文字,錯誤訊息不算)
+  const sendChat = async (text: string) => {
+    const next: ChatMsg[] = [...chat, { role: 'user', text }]
+    setChat(next)
+    setChatBusy(true)
+    try {
+      const r = await api<{ reply: string; cards: ChatMsg['cards']; choices: ChatMsg['choices'] }>('/api/chat', 'POST',
+        { messages: next.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })) })
+      setChat(c => [...c, { role: 'assistant', text: r.reply, cards: r.cards, choices: r.choices }])
+    } catch (e) {
+      setChat(c => [...c, { role: 'assistant', text: (e as Error).message, error: true }])
+    } finally { setChatBusy(false) }
   }
   if (loading) return <p className="p-6">載入中…</p>
   if (!user) return <Navigate to="/login" replace />
@@ -67,7 +77,7 @@ function Shell() {
           <Route path="*" element={<Navigate to="/overview" />} />
         </Routes>
       </div></main>
-      {chatOpen && <ChatPanel messages={chat} onSend={sendChat} onClose={() => toggleChat(false)} />}
+      {chatOpen && <ChatPanel messages={chat} busy={chatBusy} onSend={sendChat} onClose={() => toggleChat(false)} />}
       </div>
     </div>
   )
