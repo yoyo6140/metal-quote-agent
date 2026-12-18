@@ -8,7 +8,7 @@ import { btnGhost, btnPrimary, Card, Err, useLoad } from '../ui'
 export default function OrderNew() {
   const nav = useNavigate()
   const { data: products } = useLoad(() => api<any[]>('/api/products'))
-  const { data: customers } = useLoad(() => api<any[]>('/api/customers'))
+  const { data: customers } = useLoad(() => api<any[]>('/api/customers/options'))
   const [cust, setCust] = useState('')
   const [notify, setNotify] = useState(false)
   const [rows, setRows] = useState<{ product_id: string; qty: string }[]>([{ product_id: '', qty: '' }])
