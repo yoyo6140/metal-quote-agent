@@ -35,8 +35,8 @@ def daily_refresh() -> None:
 async def lifespan(_: FastAPI):
     seed()
     with SessionLocal() as db:
-        empty = db.scalars(select(MaterialPrice).limit(1)).first() is None
-    if empty:  # 首次啟動先抓一次,報價才有價格可用
+        no_today = db.scalars(select(MaterialPrice).where(MaterialPrice.price_date == today_tw()).limit(1)).first() is None
+    if no_today:  # 今天還沒有價格就先抓一次,報價才有最新價格可用
         daily_refresh()
     sched = BackgroundScheduler(timezone=ZoneInfo(settings.timezone))
     sched.add_job(daily_refresh, "cron", hour=9, minute=0, id="daily_refresh")

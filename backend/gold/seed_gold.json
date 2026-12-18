@@ -1,0 +1,82 @@
+{
+  "users": {
+    "total": 6,
+    "by_role": {
+      "admin": 1,
+      "manager": 2,
+      "sales": 3
+    },
+    "active": 6
+  },
+  "customers": {
+    "total": 8,
+    "with_email": 6
+  },
+  "products": {
+    "total": 10,
+    "active": 10
+  },
+  "materials": 5,
+  "orders": {
+    "total": 22,
+    "total_amount": "1382274",
+    "by_status": {
+      "已下單": {
+        "orders": 3,
+        "amount": "259334"
+      },
+      "已取消": {
+        "orders": 2,
+        "amount": "70952"
+      },
+      "已完成": {
+        "orders": 6,
+        "amount": "438751"
+      },
+      "已拒絕": {
+        "orders": 2,
+        "amount": "15203"
+      },
+      "待報價": {
+        "orders": 3,
+        "amount": "100909"
+      },
+      "待審核": {
+        "orders": 3,
+        "amount": "84006"
+      },
+      "生產中": {
+        "orders": 3,
+        "amount": "413119"
+      }
+    },
+    "by_sales": {
+      "sales": 9,
+      "sales02": 7,
+      "sales03": 6
+    },
+    "items": 29,
+    "total_qty": 26900,
+    "total_cost": "1027200.31",
+    "material_usage_g": {
+      "AG": "11020.00",
+      "AU": "64.00",
+      "CU": "21766.00",
+      "FE": "550740.00",
+      "W": "50385.00"
+    },
+    "ai_created": 3
+  },
+  "status_logs": {
+    "total": 75,
+    "by_to_status": {
+      "已下單": 14,
+      "已取消": 2,
+      "已完成": 6,
+      "已拒絕": 2,
+      "待報價": 22,
+      "待審核": 19,
+      "生產中": 10
+    }
+  }
+}
