@@ -51,7 +51,7 @@ def collect() -> dict:
                 items += 1
                 total_qty += it.qty
                 total_cost += it.total_cost * it.qty
-                for m in it.price_snapshot["materials"]:  # 原物料用量:公克 × 數量,不含損耗
+                for m in it.price_snapshot["materials"]:  # 原物料用量:公克 × 數量
                     usage[m["code"]] += D(m["grams"]) * it.qty
         logs: dict[str, int] = defaultdict(int)
         for lg in db.scalars(select(OrderStatusLog)):

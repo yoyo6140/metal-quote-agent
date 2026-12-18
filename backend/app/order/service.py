@@ -34,7 +34,7 @@ def edit_item(it: OrderItem, qty: int | None, unit_price: Decimal | None, settin
 def summarize(rows: list[dict], with_cost: bool) -> dict:
     """彙總試算結果。rows 每筆含 key、product_name、qty、volume_discount、system_unit_price、final_unit_price、
     final_margin、line_total、total_cost、materials(1 件各金屬公克數)。
-    成本、毛利與原物料用量只在 with_cost 時回傳(業務看不到)。原物料用量不含損耗。"""
+    成本、毛利與原物料用量只在 with_cost 時回傳(業務看不到)。原物料用量 = 每件公克數 × 數量。"""
     items, usage = [], {}
     total_amount = total_cost = D(0)
     for r in rows:

@@ -38,7 +38,7 @@ function PriceRow({ p, onSaved, onError }: { p: any; onSaved: () => void; onErro
   return (
     <tr>
       <td className="px-2 py-2">{p.name}</td>
-      <td className="px-2">{p.price_twd_per_g.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
+      <td className="px-2">{p.price_twd_per_g.toLocaleString(undefined, { maximumFractionDigits: 6 })}</td>
       <td className="px-2">{srcName[p.source]}{p.is_stale && '(未更新)'}</td>
       <td className="px-2 whitespace-nowrap">{p.price_date}</td>
       <td className="px-2"><Input className="w-32" type="number" step="any" min="0" placeholder="新價格" value={val} onChange={e => setVal(e.target.value)} /></td>
@@ -70,22 +70,19 @@ function PricesTab() {
   )
 }
 
-const blankProduct = { name: '', loss_rate: '', processing_fee: '', base_margin: '', is_active: true, materials: [{ material_id: '', grams: '' }], aliases: '' }
+const blankProduct = { name: '', processing_fee: '', base_margin: '', is_active: true, materials: [{ material_id: '', grams: '' }], aliases: '' }
 
 function ProductsTab() {
   const { data, error, reload } = useLoad(() => api<any[]>('/api/admin/products'))
   const { data: mats } = useLoad(() => api<any[]>('/api/admin/materials'))
   const [f, setF] = useState<any>(null)
   const [err, setErr] = useState('')
-  const edit = (p: any) => { setErr(''); setF({ id: p.id, name: p.name, loss_rate: p.loss_rate * 100, processing_fee: p.processing_fee, base_margin: p.base_margin * 100, is_active: p.is_active,
+  const edit = (p: any) => { setErr(''); setF({ id: p.id, name: p.name, processing_fee: p.processing_fee, base_margin: p.base_margin * 100, is_active: p.is_active,
     materials: p.materials.map((m: any) => ({ material_id: m.material_id, grams: m.grams })), aliases: p.aliases.join('、') }) }
   const save = async () => {
     setErr('')
-    if (f.username.length < 4 || f.username.length > 12) return setErr('帳號長度需為 4~12 個字')
-    if (!f.id && !f.password) return setErr('新增使用者需要密碼')
-    if (f.password && (f.password.length < 4 || f.password.length > 12)) return setErr('密碼長度需為 4~12 個字')
-    if (f.password !== f.confirm) return setErr('兩次輸入的密碼不一致')
-    const body = { name: f.name, loss_rate: Number(f.loss_rate) / 100, processing_fee: Number(f.processing_fee), base_margin: Number(f.base_margin) / 100, is_active: f.is_active,
+    if (f.materials.some((m: any) => !Number.isInteger(Number(m.grams)) || Number(m.grams) < 1)) return setErr('配料公克數需為 1 以上的整數')
+    const body = { name: f.name, processing_fee: Number(f.processing_fee), base_margin: Number(f.base_margin) / 100, is_active: f.is_active,
       materials: f.materials.map((m: any) => ({ material_id: Number(m.material_id), grams: Number(m.grams) })),
       aliases: String(f.aliases).split(/[、,,\s]+/).filter(Boolean) }
     try { await (f.id ? api(`/api/admin/products/${f.id}`, 'PUT', body) : api('/api/admin/products', 'POST', body)); setF(null); reload() } catch (e: any) { setErr(e.message) }
@@ -103,10 +100,10 @@ function ProductsTab() {
     <div className="space-y-4">
       <Card>
         <div className="mb-2 flex"><h3 className="font-bold">商品與配料</h3><button className={btnPrimary + ' ml-auto'} onClick={() => { setErr(''); setF({ ...blankProduct }) }}>新增商品</button></div><Err msg={error || listErr} />
-        <Table head={['商品', '配料(每件公克)', '損耗', '加工費', '毛利率', '別名', '狀態', '']}>
+        <Table head={['商品', '配料(每件公克)', '加工費', '毛利率', '別名', '狀態', '']}>
           {data?.map(p => (
             <tr key={p.id}><td className="px-2 py-2">{p.name}</td>              <td className="px-2 whitespace-nowrap">{p.materials.map((m: any) => `${m.name} ${m.grams}g`).join('、')}</td>
-              <td className="px-2">{+(p.loss_rate * 100).toFixed(2)}%</td><td className="px-2">{p.processing_fee}</td><td className="px-2">{+(p.base_margin * 100).toFixed(2)}%</td>
+              <td className="px-2">{p.processing_fee}</td><td className="px-2">{+(p.base_margin * 100).toFixed(2)}%</td>
               <td className="px-2">{p.aliases.join('、')}</td><td className="px-2">{p.is_active ? '啟用' : '停用'}</td>
               <td className="px-2 whitespace-nowrap"><button className={btnGhost} onClick={() => edit(p)}>編輯</button> <button className={btnDanger} onClick={() => del(p)}>刪除</button></td></tr>
           ))}
@@ -118,12 +115,12 @@ function ProductsTab() {
           {f && (
             <div className="space-y-2">
             <Input placeholder="商品名稱" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
-            <div className="grid grid-cols-3 gap-2">{field('loss_rate', '損耗率(%)')}{field('processing_fee', '加工費/件(NT$)')}{field('base_margin', '基準毛利率(%)')}</div>
+            <div className="grid grid-cols-2 gap-2">{field('processing_fee', '加工費/件(NT$)')}{field('base_margin', '基準毛利率(%)')}</div>
             <div className="space-y-1"><div className="text-xs text-muted-foreground">配料(1 件需要幾公克)</div>
               {f.materials.map((m: any, i: number) => (
                 <div key={i} className="flex gap-2">
                   <Select value={m.material_id} onChange={v => setM(i, 'material_id', v)} placeholder="金屬" options={(mats ?? []).map(x => ({ value: x.id, label: x.name }))} />
-                  <Input className="w-32" type="number" step="any" min="0" placeholder="公克/件" value={m.grams} onChange={e => setM(i, 'grams', e.target.value)} />
+                  <Input className="w-32" type="number" step="1" min="1" placeholder="公克/件(整數)" value={m.grams} onChange={e => setM(i, 'grams', e.target.value)} />
                   {f.materials.length > 1 && <button className={btnGhost} onClick={() => setF({ ...f, materials: f.materials.filter((_: any, j: number) => j !== i) })}>✕</button>}
                 </div>
               ))}
@@ -180,6 +177,10 @@ function UsersTab() {
   const open = (u?: any) => { setErr(''); setF(u ? { ...u, email: u.email ?? '', password: '', confirm: '' } : { name: '', username: '', email: '', role: roles[roles.length - 1], is_active: true, password: '', confirm: '' }) }
   const save = async () => {
     setErr('')
+    if (f.username.length < 4 || f.username.length > 12) return setErr('帳號長度需為 4~12 個字')
+    if (!f.id && !f.password) return setErr('新增使用者需要密碼')
+    if (f.password && (f.password.length < 4 || f.password.length > 12)) return setErr('密碼長度需為 4~12 個字')
+    if (f.password !== f.confirm) return setErr('兩次輸入的密碼不一致')
     const body = { name: f.name, username: f.username, email: f.email || null, role: f.role, is_active: f.is_active, password: f.password || null }
     try { await (f.id ? api(`/api/admin/users/${f.id}`, 'PUT', body) : api('/api/admin/users', 'POST', body)); setF(null); reload() } catch (e: any) { setErr(e.message) }
   }

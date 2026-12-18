@@ -20,7 +20,7 @@ from ..common.deps import can_see_cost, current_user, manager_up
 from ..customer.model import Customer
 from ..price.service import latest_prices
 from ..product.model import Product
-from ..setting.service import ALERT_THRESHOLD, get_settings
+from ..setting.service import get_settings
 from ..user.model import User
 from .model import Order, OrderItem, OrderStatusLog
 from .notify import bg_send, manager_emails
@@ -50,7 +50,7 @@ def load_order(db: Session, oid: int, user: User) -> Order:
 
 
 def out(db: Session, o: Order, user: User) -> dict:
-    d = order_out(o, user, ALERT_THRESHOLD)
+    d = order_out(o, user)
     d["next_statuses"] = next_statuses(o) if user.role != "sales" else []  # 已下單之後只有經理、主管能推進
     return d
 
@@ -155,7 +155,7 @@ def list_orders(
         ))
     total = db.scalar(select(func.count()).select_from(Order).where(*conds)) or 0
     rows = db.scalars(select(Order).where(*conds).order_by(Order.id.desc()).offset((page - 1) * page_size).limit(page_size))
-    return {"items": [order_out(o, user, ALERT_THRESHOLD, detail=False) for o in rows], "total": total, "page": page, "page_size": page_size}
+    return {"items": [order_out(o, user, detail=False) for o in rows], "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/{oid}")
