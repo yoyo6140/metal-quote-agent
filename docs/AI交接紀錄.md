@@ -53,6 +53,8 @@
 - **自動部署**:`.github/workflows/deploy.yml`(push 到 `main` 時 SSH 進 VPS 的 `/opt/app`,git pull 後 `docker compose -f docker-compose.prod.yml up -d --build`)。原本誤放在 `.github/workflows/workflows/`,GitHub 不會執行,導致網站停在舊版(AI 還是直接建單);2026-12-21 已搬到正確位置,合進 `main` 後才會生效。需要 repo secrets:`VPS_HOST`、`VPS_USER`、`VPS_SSH_KEY`。
   - **陷阱**:`appleboy/ssh-action` 預設只看最後一行指令的結束碼,中間 `cd`、`git pull`、`docker compose` 失敗仍會顯示綠勾。已在 script 開頭加 `set -e`(PR #20,已合進 dev、main)。真正失敗原因要看 Actions 的「Deploy via SSH」輸出(git pull 在 Docker 建置訊息之前)。
   - **2026-12-21 部署假成功事件**:第一次自動部署 12 秒綠勾,但正式站 https://quote.yoyodev.win 仍是舊版(使用者因此看不到「取消報價」)。原因:VPS `/opt/app` 裡有早期手動放的 `Caddyfile`、`Dockerfile.web`、`backend/Dockerfile`、`docker-compose.prod.yml`(未被 git 追蹤),後來 repo 也有同名檔,`git pull` 因「untracked files would be overwritten」中止,Docker 用舊原始碼全快取重建(容器只顯示 Running、沒有 Recreated)。使用者已在 VPS 把這 4 個檔備份到 `~/deploy-backup` 後刪除,再 pull 並重建,站上已確認是新版。**部署相關檔案以後只在 repo 改,不要在 VPS 手動改。**
+  - 部署腳本改用 `git fetch origin main && git reset --hard origin/main`(不用 pull),改寫歷史或 VPS 有雜檔也不會卡住。
+  - **2026-12-21 第二次改寫歷史**:把作者信箱 `yoyo@chengchitech.com`(使用者的公司信箱,全域 git 設定也是它)改成 `yoyo6140 <abc142536798@gmail.com>`,準備 repo 公開。本 repo 已設 local `user.email` 為 Gmail,**不要改回**。改寫前完整備份在 `C:\Users\YOYO\Pictures\metal-quote-agent-備份-20261221.bundle`。舊的本機分支(feature/* 等)沒改寫,不要再推。
   - 驗證正式站版本的方法:抓首頁的 `/assets/index-*.js`,搜尋新功能才有的字串(例如 `/cancel`),並看首頁的 `Last-Modified`。
 
 ## AI 聊天(ADK)
