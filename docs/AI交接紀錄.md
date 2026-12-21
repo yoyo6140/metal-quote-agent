@@ -49,6 +49,7 @@
 - 介面:確認/刪除/取消/核可/送審/切換狀態/覆蓋價格一律彈窗確認(`components/confirm.tsx` 的 `useConfirm`);新增、編輯使用者與商品用彈窗;訂單列表每頁 12 筆,有搜尋、日期區間、狀態篩選;價格走勢圖已移除(後端 history API 保留);登入頁可顯示密碼;按鈕統一手指游標。
 
 - **自動部署**:`.github/workflows/deploy.yml`(push 到 `main` 時 SSH 進 VPS 的 `/opt/app`,git pull 後 `docker compose -f docker-compose.prod.yml up -d --build`)。原本誤放在 `.github/workflows/workflows/`,GitHub 不會執行,導致網站停在舊版(AI 還是直接建單);2026-12-21 已搬到正確位置,合進 `main` 後才會生效。需要 repo secrets:`VPS_HOST`、`VPS_USER`、`VPS_SSH_KEY`。
+  - **陷阱**:`appleboy/ssh-action` 預設只看最後一行指令的結束碼,中間 `cd`、`git pull`、`docker compose` 失敗仍會顯示綠勾。2026-12-21 第一次部署 22 秒「成功」但站上前端仍是舊版(線上 bundle 沒有 `/cancel`),已在 script 開頭加 `set -e`(分支 `fix/deploy-fail-on-error`)。真正失敗原因要看 Actions 的 SSH 步驟紀錄。
 
 ## AI 聊天(ADK)
 - **選 ADK 的原因(使用者拍板)**:面試被問如何除錯時,可在本機開 `adk web` 讓對方看每一步的模型呼叫、工具呼叫與參數(Trace)。**模型用 Gemini**(不是規格書原寫的 Claude),預設 `gemini-3.5-flash-lite`,用環境變數 `CHAT_MODEL` 切換;金鑰 `GOOGLE_API_KEY`(放 `backend/.env`,`common/config.py` 讀入後設進環境變數,沒設則 `/api/chat` 回 503)。免費額度:Flash Lite 每天 500 次請求(一則訊息會呼叫模型 2~4 次)。
