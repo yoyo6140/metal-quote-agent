@@ -57,6 +57,21 @@ def price_item(product: Product, qty: int, prices: dict[int, MaterialPrice], set
     }
 
 
+def concession_price(system_unit: Decimal, total_cost: Decimal, discount_pct=None, target_margin_pct=None) -> Decimal:
+    """讓利後單價。discount_pct:正常售價再讓幾 %;target_margin_pct:毛利率降到幾 %(用成本反算)。都沒給就是正常售價。"""
+    if target_margin_pct is not None:
+        m = D(str(target_margin_pct)) / 100
+        if not D(0) <= m < 1:
+            raise ValueError("目標毛利率需介於 0% 到 100% 之間")
+        return q(total_cost / (1 - m), "0.01")
+    if discount_pct is not None:
+        d = D(str(discount_pct)) / 100
+        if not D(0) < d < 1:
+            raise ValueError("讓利折扣需介於 0% 到 100% 之間")
+        return q(system_unit * (1 - d), "0.01")
+    return system_unit
+
+
 def line_total(unit_price: Decimal, qty: int) -> Decimal:
     return q(unit_price * qty, "1")
 

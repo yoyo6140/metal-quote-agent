@@ -11,10 +11,17 @@ export interface ChatCard {
 }
 export interface ChatChoice { kind: 'product' | 'customer'; items: { id: number; name: string }[] }
 // AI 產生的「待確認動作」:AI 不能寫入,按下按鈕才由前端直接呼叫 API(不經過 AI)
-interface ActionItem { product_name: string; qty: number; unit_price: number; volume_discount: number | null; line_total: number; product_id: number }
+interface ActionItem {
+  product_name: string; qty: number; unit_price: number; normal_unit_price?: number; volume_discount: number | null; line_total: number; product_id: number
+  discount_pct?: number; target_margin_pct?: number; margin_pct?: string  // 讓利參數(建單時一併送出,由後端重算);margin_pct 只有經理、主管有
+}
+/** 讓利標示:有讓利時顯示「正常價 → 讓利價」 */
+function concessionText(normal: number | undefined, final: number) {
+  return normal !== undefined && normal !== final ? <>正常價 <s>{price(normal)}</s>,讓利後 </> : null
+}
 export type ChatAction =
   | { kind: 'create'; customer_id: number; customer_name: string; items: ActionItem[]; total_amount: number; raw_input: string | null }
-  | { kind: 'update'; order_id: number; order_no: string; item_id: number; product_name: string; old_qty: number; new_qty: number; old_unit_price: number; new_unit_price: number; new_line_total: number; new_total_amount: number; patch: { qty?: number; unit_price?: number } }
+  | { kind: 'update'; order_id: number; order_no: string; item_id: number; product_name: string; old_qty: number; new_qty: number; old_unit_price: number; normal_unit_price?: number; new_unit_price: number; new_margin_pct?: string; new_line_total: number; new_total_amount: number; patch: { qty?: number; unit_price?: number } }
   | { kind: 'submit'; order_id: number; order_no: string; customer_name: string; total_amount: number }
 export interface ChatMsg { role: 'user' | 'assistant'; text: string; cards?: ChatCard[]; choices?: ChatChoice[]; actions?: ChatAction[]; error?: boolean }
 
@@ -22,7 +29,7 @@ const ACTION_LABEL = { create: '確認建立', update: '確認修改', submit: '
 const DONE_TEXT = { create: '已建立報價單', update: '已修改', submit: '已送審' } as const
 
 function runAction(a: ChatAction): Promise<ChatCard> {
-  if (a.kind === 'create') return api('/api/orders', 'POST', { customer_id: a.customer_id, items: a.items.map(i => ({ product_id: i.product_id, qty: i.qty })), source: 'ai', raw_input: a.raw_input })
+  if (a.kind === 'create') return api('/api/orders', 'POST', { customer_id: a.customer_id, items: a.items.map(i => ({ product_id: i.product_id, qty: i.qty, discount_pct: i.discount_pct, target_margin_pct: i.target_margin_pct })), source: 'ai', raw_input: a.raw_input })
   if (a.kind === 'update') return api(`/api/orders/${a.order_id}/items/${a.item_id}`, 'PATCH', a.patch)
   return api(`/api/orders/${a.order_id}/submit`, 'POST')
 }
@@ -46,12 +53,15 @@ function ActionCard({ a, onDone }: { a: ChatAction; onDone: (text: string, card:
       </div>
       {a.kind === 'create' && <>
         <ul className="my-2 space-y-1">{a.items.map((i, k) => (
-          <li key={k} className="flex justify-between gap-2"><span>{i.product_name} × {i.qty.toLocaleString()}<span className="block text-xs text-muted-foreground">單價 {price(i.unit_price)}{i.volume_discount ? `(量大折扣 ${(i.volume_discount * 100).toFixed(0)}%)` : ''}</span></span><span className="shrink-0">{money(i.line_total)}</span></li>
+          <li key={k} className="flex justify-between gap-2"><span>{i.product_name} × {i.qty.toLocaleString()}<span className="block text-xs text-muted-foreground">{concessionText(i.normal_unit_price, i.unit_price)}單價 {price(i.unit_price)}{i.volume_discount ? `(量大折扣 ${(i.volume_discount * 100).toFixed(0)}%)` : ''}{i.margin_pct ? `,毛利率 ${i.margin_pct}` : ''}</span></span><span className="shrink-0">{money(i.line_total)}</span></li>
         ))}</ul>
         <div className="flex justify-between border-t pt-2 font-bold"><span>合計</span><span>{money(a.total_amount)}</span></div>
       </>}
       {a.kind === 'update' && <div className="my-2 space-y-1">
         <div>{a.product_name}:數量 {a.old_qty.toLocaleString()} → <b>{a.new_qty.toLocaleString()}</b>,單價 {price(a.old_unit_price)} → <b>{price(a.new_unit_price)}</b></div>
+        {(a.normal_unit_price !== undefined && a.normal_unit_price !== a.new_unit_price || a.new_margin_pct) && <div className="text-xs text-muted-foreground">
+          {a.normal_unit_price !== undefined && a.normal_unit_price !== a.new_unit_price && `正常價 ${price(a.normal_unit_price)}`}{a.new_margin_pct && `,修改後毛利率 ${a.new_margin_pct}`}
+        </div>}
         <div className="flex justify-between border-t pt-2 font-bold"><span>修改後合計</span><span>{money(a.new_total_amount)}</span></div>
       </div>}
       {a.kind === 'submit' && <div className="my-2">{a.customer_name},合計 {money(a.total_amount)}。送審後會通知經理審核。</div>}

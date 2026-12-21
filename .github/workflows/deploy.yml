@@ -18,6 +18,8 @@ jobs:
           script: |
             set -e  # 任何一步失敗就讓部署顯示失敗,不再假成功
             cd /opt/app
-            git pull origin main
+            # 直接對齊遠端 main(不用 pull:歷史改寫過也不會卡住;.env 等未追蹤檔不受影響)
+            git fetch origin main
+            git reset --hard origin/main
             docker compose -f docker-compose.prod.yml up -d --build
             docker image prune -f
