@@ -2,7 +2,7 @@
 
 給接手的 AI 看的簡短狀態說明。**開始工作前先讀這份;完成一段工作後更新它。** 規格以 `AI agent 報價系統設計文件.md` 為準,這份只記「現況、決策、陷阱」。
 
-最後更新:2026-12-21(新增待審核單可刪除)
+最後更新:2026-12-21(新增待審核單可刪除;修正自動部署設定檔路徑)
 
 ## 現況
 - **第一階段(手動流程)已完成**:登入與三種角色、商品與客戶、每日抓價、新增報價單、審核、狀態切換、Email 通知、系統管理。
@@ -47,6 +47,8 @@
 - **勾選匯出 Excel**:「報價與訂單」列表每列有 checkbox(表頭可全選本頁),勾選跨頁保留,按「下載 Excel」呼叫 `POST /api/orders/export {ids}`(`order/export.py`,openpyxl),兩個工作表「單據」「明細」。業務只會匯出自己的單(其他 id 直接濾掉),欄位依 `can_see_cost` 決定,業務沒有成本毛利。前端用 `api.ts` 的 `download()`(fetch blob,檔名取 Content-Disposition 的 filename*)。新依賴 `openpyxl`。
 - 「金屬價格」頁標題右側有「前往設定」(僅 admin),連到系統管理的價格分頁。
 - 介面:確認/刪除/取消/核可/送審/切換狀態/覆蓋價格一律彈窗確認(`components/confirm.tsx` 的 `useConfirm`);新增、編輯使用者與商品用彈窗;訂單列表每頁 12 筆,有搜尋、日期區間、狀態篩選;價格走勢圖已移除(後端 history API 保留);登入頁可顯示密碼;按鈕統一手指游標。
+
+- **自動部署**:`.github/workflows/deploy.yml`(push 到 `main` 時 SSH 進 VPS 的 `/opt/app`,git pull 後 `docker compose -f docker-compose.prod.yml up -d --build`)。原本誤放在 `.github/workflows/workflows/`,GitHub 不會執行,導致網站停在舊版(AI 還是直接建單);2026-12-21 已搬到正確位置,合進 `main` 後才會生效。需要 repo secrets:`VPS_HOST`、`VPS_USER`、`VPS_SSH_KEY`。
 
 ## AI 聊天(ADK)
 - **選 ADK 的原因(使用者拍板)**:面試被問如何除錯時,可在本機開 `adk web` 讓對方看每一步的模型呼叫、工具呼叫與參數(Trace)。**模型用 Gemini**(不是規格書原寫的 Claude),預設 `gemini-3.5-flash-lite`,用環境變數 `CHAT_MODEL` 切換;金鑰 `GOOGLE_API_KEY`(放 `backend/.env`,`common/config.py` 讀入後設進環境變數,沒設則 `/api/chat` 回 503)。免費額度:Flash Lite 每天 500 次請求(一則訊息會呼叫模型 2~4 次)。
