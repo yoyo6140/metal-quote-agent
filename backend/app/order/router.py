@@ -53,6 +53,13 @@ def load_order(db: Session, oid: int, user: User) -> Order:
     return o
 
 
+def concession_args(it, user: User) -> tuple:
+    """明細的讓利參數。目標毛利率等於透露成本,業務不可使用。"""
+    if it.target_margin_pct is not None and not can_see_cost(user):
+        raise HTTPException(403, "業務不能用毛利率讓利,請改用折扣 %")
+    return it.discount_pct, it.target_margin_pct
+
+
 def out(db: Session, o: Order, user: User) -> dict:
     d = order_out(o, user)
     d["next_statuses"] = next_statuses(o) if user.role != "sales" else []  # 已下單之後只有經理、主管能推進
@@ -85,7 +92,7 @@ def preview_new(body: PreviewIn, db: Session = Depends(get_db), user: User = Dep
         if not prod or not prod.is_active:
             raise HTTPException(404, f"商品 {it.product_id} 不存在或已停用")
         try:
-            f = build_item(prod, it.qty, prices, st)
+            f = build_item(prod, it.qty, prices, st, *concession_args(it, user))
         except ValueError as e:
             raise HTTPException(409, str(e))
         rows.append({**f, "key": i, "product_name": prod.name, "qty": it.qty,
@@ -112,7 +119,7 @@ def create_order(body: OrderIn, db: Session = Depends(get_db), user: User = Depe
         if not prod or not prod.is_active:
             raise HTTPException(404, f"商品 {it.product_id} 不存在或已停用")
         try:
-            fields = build_item(prod, it.qty, prices, st)
+            fields = build_item(prod, it.qty, prices, st, *concession_args(it, user))
         except ValueError as e:
             raise HTTPException(409, str(e))
         total += fields["line_total"]

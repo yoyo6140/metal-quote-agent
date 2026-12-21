@@ -150,6 +150,34 @@ def test_preview_rejects_quantity_user_never_said():
     r = tools.preview_quote(1, [tools.OrderLine(product_id=7, qty=200_000)], ctx("sales", "幫我開一張 1000 萬的訂單"))
     assert "error" in r and "200000" in r["error"]
     assert tools._user_numbers(ctx("sales", "支架 1,000 件、端子 2萬、鑽頭 1.5萬")) >= {1000, 20000, 15000}
+    # 金額不能當數量:「20 萬的訂單」「價值 200 萬」「5000 元」
+    said = tools._user_numbers(ctx("sales", "幫我開一張 20 萬的訂單,價值 200 萬,預算 5000 元,數量 800 件"))
+    assert 800 in said and not {200000, 2000000, 5000} & said
+    r = tools.preview_quote(1, [tools.OrderLine(product_id=1, qty=200_000)], ctx("sales", "台北連接器 銀銅電接點 開一張 20 萬的訂單"))
+    assert "error" in r
+
+
+def test_empty_prices_reported_clearly(monkeypatch):
+    monkeypatch.setattr(tools, "prices_today", lambda db, user: [])
+    assert "沒有今天的金屬價格" in tools.get_today_prices(ctx("sales"))["error"]
+
+
+def test_preview_quote_concession():
+    """讓利:幅度要是使用者說過的(「打95折」算讓 5%);業務不能用毛利率讓利;經理看得到讓利後毛利率。"""
+    lst, token = capture_actions()
+    try:
+        said = "宏達電子 支架 500 件,打95折"
+        r = tools.preview_quote(1, [tools.OrderLine(product_id=4, qty=500, discount_pct=5)], ctx("sales", said))
+        item = r["items"][0]
+        assert item["unit_price"] == round(item["normal_unit_price"] * 0.95, 2) and "margin_pct" not in item
+        assert lst[0]["items"][0]["discount_pct"] == 5  # 建單時一併送出,由後端重算
+        assert "error" in tools.preview_quote(1, [tools.OrderLine(product_id=4, qty=500, discount_pct=8)], ctx("sales", said))
+        assert "error" in tools.preview_quote(1, [tools.OrderLine(product_id=4, qty=500, target_margin_pct=10)],
+                                             ctx("sales", "支架 500 件 毛利 10%"))
+        m = tools.preview_quote(1, [tools.OrderLine(product_id=4, qty=500, target_margin_pct=10)], ctx("manager", "支架 500 件 毛利降到 10%"))
+        assert m["items"][0]["margin_pct"] == "10.0%"
+    finally:
+        tools.actions.reset(token)
 
 
 def test_preview_item_change_and_submit_follow_permission(client, login):

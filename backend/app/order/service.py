@@ -8,10 +8,12 @@ from .model import OrderItem
 D = Decimal
 
 
-def build_item(prod: Product, qty: int, prices: dict, settings: dict[str, str]) -> dict:
-    """依當日價格算出一個明細的所有欄位(可直接 OrderItem(**fields))。缺價格時丟 ValueError。"""
+def build_item(prod: Product, qty: int, prices: dict, settings: dict[str, str],
+               discount_pct=None, target_margin_pct=None) -> dict:
+    """依當日價格算出一個明細的所有欄位(可直接 OrderItem(**fields))。缺價格時丟 ValueError。
+    有讓利(discount_pct 或 target_margin_pct)時,建議單價維持正常售價,最終單價為讓利後價格。"""
     calc = pricing.price_item(prod, qty, prices, settings)
-    unit = calc["system_unit_price"]
+    unit = pricing.concession_price(calc["system_unit_price"], calc["total_cost"], discount_pct, target_margin_pct)
     return {**calc, "final_unit_price": unit, "final_margin": pricing.margin_of(unit, calc["total_cost"]),
             "line_total": pricing.line_total(unit, qty)}
 
