@@ -28,3 +28,20 @@ export const pct = (n: number | null | undefined, d = 1) => (n == null ? '-' : (
 // 每個角色能新增、編輯、刪除的對象角色(與後端 routers/users.py 的 MANAGEABLE 一致)
 export const manageable: Partial<Record<Role, Role[]>> = { admin: ['manager', 'sales'], manager: ['sales'] }
 export const roleName: Record<Role, string> = { admin: '主管', manager: '經理', sales: '業務' }
+// 下載檔案(POST,帶登入 token);檔名取自後端的 Content-Disposition
+export async function download(path: string, body: unknown, fallbackName = 'download') {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const d = (await res.json().catch(() => ({}))).detail
+    throw new Error(typeof d === 'string' ? d : '下載失敗')
+  }
+  const m = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') ?? '')
+  const url = URL.createObjectURL(await res.blob())
+  const a = Object.assign(document.createElement('a'), { href: url, download: m ? decodeURIComponent(m[1]) : fallbackName })
+  a.click()
+  URL.revokeObjectURL(url)
+}

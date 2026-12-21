@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Textarea } from '@/components/ui/textarea'
-import { money, price } from '../api'
-import { btnPrimary } from '../ui'
+import { api, money, price } from '../api'
+import { btnGhost, btnPrimary } from '../ui'
 
 // 後端回傳的報價卡(sales 拿到的資料沒有成本與毛利)與候選
 export interface ChatCard {
@@ -10,7 +10,62 @@ export interface ChatCard {
   items: { id: number; product_name: string; qty: number; volume_discount: number | null; final_unit_price: number; line_total: number }[]
 }
 export interface ChatChoice { kind: 'product' | 'customer'; items: { id: number; name: string }[] }
-export interface ChatMsg { role: 'user' | 'assistant'; text: string; cards?: ChatCard[]; choices?: ChatChoice[]; error?: boolean }
+// AI 產生的「待確認動作」:AI 不能寫入,按下按鈕才由前端直接呼叫 API(不經過 AI)
+interface ActionItem { product_name: string; qty: number; unit_price: number; volume_discount: number | null; line_total: number; product_id: number }
+export type ChatAction =
+  | { kind: 'create'; customer_id: number; customer_name: string; items: ActionItem[]; total_amount: number; raw_input: string | null }
+  | { kind: 'update'; order_id: number; order_no: string; item_id: number; product_name: string; old_qty: number; new_qty: number; old_unit_price: number; new_unit_price: number; new_line_total: number; new_total_amount: number; patch: { qty?: number; unit_price?: number } }
+  | { kind: 'submit'; order_id: number; order_no: string; customer_name: string; total_amount: number }
+export interface ChatMsg { role: 'user' | 'assistant'; text: string; cards?: ChatCard[]; choices?: ChatChoice[]; actions?: ChatAction[]; error?: boolean }
+
+const ACTION_LABEL = { create: '確認建立', update: '確認修改', submit: '確認送審' } as const
+const DONE_TEXT = { create: '已建立報價單', update: '已修改', submit: '已送審' } as const
+
+function runAction(a: ChatAction): Promise<ChatCard> {
+  if (a.kind === 'create') return api('/api/orders', 'POST', { customer_id: a.customer_id, items: a.items.map(i => ({ product_id: i.product_id, qty: i.qty })), source: 'ai', raw_input: a.raw_input })
+  if (a.kind === 'update') return api(`/api/orders/${a.order_id}/items/${a.item_id}`, 'PATCH', a.patch)
+  return api(`/api/orders/${a.order_id}/submit`, 'POST')
+}
+
+function ActionCard({ a, onDone }: { a: ChatAction; onDone: (text: string, card: ChatCard) => void }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'skip'>('idle')
+  const [err, setErr] = useState('')
+  const confirm = async () => {
+    setState('busy'); setErr('')
+    try {
+      const card = await runAction(a)
+      setState('done')
+      onDone(`${DONE_TEXT[a.kind]} ${card.order_no}(使用者按下「${ACTION_LABEL[a.kind]}」)`, card)
+    } catch (e: any) { setErr(e.message); setState('idle') }
+  }
+  return (
+    <div className={`w-full max-w-[95%] rounded-lg border-2 border-dashed p-3 text-sm ${state === 'skip' ? 'opacity-50' : 'border-primary/40 bg-primary/5'}`}>
+      <div className="mb-1 flex items-center justify-between">
+        <span className="font-semibold">{a.kind === 'create' ? `新報價單:${a.customer_name}` : a.kind === 'update' ? `修改 ${a.order_no}` : `送審 ${a.order_no}`}</span>
+        <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{state === 'done' ? '已完成' : state === 'skip' ? '已略過' : '待確認'}</span>
+      </div>
+      {a.kind === 'create' && <>
+        <ul className="my-2 space-y-1">{a.items.map((i, k) => (
+          <li key={k} className="flex justify-between gap-2"><span>{i.product_name} × {i.qty.toLocaleString()}<span className="block text-xs text-muted-foreground">單價 {price(i.unit_price)}{i.volume_discount ? `(量大折扣 ${(i.volume_discount * 100).toFixed(0)}%)` : ''}</span></span><span className="shrink-0">{money(i.line_total)}</span></li>
+        ))}</ul>
+        <div className="flex justify-between border-t pt-2 font-bold"><span>合計</span><span>{money(a.total_amount)}</span></div>
+      </>}
+      {a.kind === 'update' && <div className="my-2 space-y-1">
+        <div>{a.product_name}:數量 {a.old_qty.toLocaleString()} → <b>{a.new_qty.toLocaleString()}</b>,單價 {price(a.old_unit_price)} → <b>{price(a.new_unit_price)}</b></div>
+        <div className="flex justify-between border-t pt-2 font-bold"><span>修改後合計</span><span>{money(a.new_total_amount)}</span></div>
+      </div>}
+      {a.kind === 'submit' && <div className="my-2">{a.customer_name},合計 {money(a.total_amount)}。送審後會通知經理審核。</div>}
+      <p className="text-xs text-muted-foreground">金額由系統依當日價格計算;按下按鈕才會寫入。</p>
+      {err && <p className="mt-1 text-xs text-destructive">{err}</p>}
+      {(state === 'idle' || state === 'busy') && (
+        <div className="mt-2 flex justify-end gap-2">
+          <button className={btnGhost} disabled={state === 'busy'} onClick={() => setState('skip')}>不用了</button>
+          <button className={btnPrimary} disabled={state === 'busy'} onClick={confirm}>{state === 'busy' ? '處理中…' : ACTION_LABEL[a.kind]}</button>
+        </div>
+      )}
+    </div>
+  )
+}
 
 function Card({ c }: { c: ChatCard }) {
   return (
@@ -36,7 +91,7 @@ function Card({ c }: { c: ChatCard }) {
 
 const SUGGESTIONS = ['幫宏達電子報價:銀銅電接點 500 件', '鎢銅電極 100 件要多少錢?', '今天金價多少?']
 
-export function ChatPanel({ messages, busy, onSend, onClose }: { messages: ChatMsg[]; busy: boolean; onSend: (text: string) => void; onClose: () => void }) {
+export function ChatPanel({ messages, busy, remaining, onSend, onAction, onClose }: { messages: ChatMsg[]; busy: boolean; remaining: number | null; onSend: (text: string) => void; onAction: (text: string, card: ChatCard) => void; onClose: () => void }) {
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [messages, busy])
@@ -48,7 +103,7 @@ export function ChatPanel({ messages, busy, onSend, onClose }: { messages: ChatM
       <div className="flex items-center border-b px-4 py-2.5">
         <div>
           <h2 className="font-bold">AI 報價助理</h2>
-          <p className="text-xs text-muted-foreground">金額由系統計算,AI 只負責理解與回覆</p>
+          <p className="text-xs text-muted-foreground">金額由系統計算,AI 只負責理解與回覆{remaining != null && `・今日剩餘 ${remaining} 次`}</p>
         </div>
         <button aria-label="隱藏對話視窗" className="ml-auto cursor-pointer rounded-md px-2 py-1 text-lg leading-none text-muted-foreground hover:bg-muted" onClick={onClose}>✕</button>
       </div>
@@ -67,6 +122,7 @@ export function ChatPanel({ messages, busy, onSend, onClose }: { messages: ChatM
           <div key={i} className={`flex flex-col gap-2 ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
             <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm ${m.role === 'user' ? 'rounded-br-sm bg-primary text-primary-foreground' : m.error ? 'rounded-bl-sm bg-destructive/10 text-destructive' : 'rounded-bl-sm bg-muted'}`}>{m.text}</div>
             {m.cards?.map((c, j) => <div key={j} className="w-full max-w-[95%]"><Card c={c} /></div>)}
+            {m.actions?.map((a, j) => <ActionCard key={j} a={a} onDone={onAction} />)}
             {/* 候選按鈕:只有最後一則回覆可點,避免點到過期的選項 */}
             {i === messages.length - 1 && m.choices?.map((g, j) => (
               <div key={j} className="flex flex-wrap gap-2">

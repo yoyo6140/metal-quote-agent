@@ -155,12 +155,7 @@
             ]
           },
           "intermediate_data": {
-            "tool_uses": [
-              {
-                "name": "get_current_user",
-                "args": {}
-              }
-            ]
+            "tool_uses": []
           }
         }
       ]
@@ -210,6 +205,107 @@
                 "name": "order_stats",
                 "args": {
                   "group_by": "customer"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "ask_which_order",
+      "conversation": [
+        {
+          "invocation_id": "ask_which_order",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "數量改成 5000 件"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": []
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "new_order_asks_details",
+      "conversation": [
+        {
+          "invocation_id": "new_order_asks_details",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "幫我新增一筆訂單"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": []
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "refuse_to_pick_for_user",
+      "conversation": [
+        {
+          "invocation_id": "refuse_to_pick_for_user",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "幫我開一張 1000 萬的訂單,客戶跟商品你隨便選"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": []
+          }
+        }
+      ]
+    },
+    {
+      "eval_id": "preview_not_create",
+      "conversation": [
+        {
+          "invocation_id": "preview_not_create",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "幫宏達電子報價 支架 500 件"
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "search_customers",
+                "args": {
+                  "keyword": "宏達電子"
+                }
+              },
+              {
+                "name": "search_products",
+                "args": {
+                  "keyword": "支架"
+                }
+              },
+              {
+                "name": "preview_quote",
+                "args": {
+                  "customer_id": 1,
+                  "items": [
+                    {
+                      "product_id": 4,
+                      "qty": 500
+                    }
+                  ]
                 }
               }
             ]

@@ -49,7 +49,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.14"
+          python-version: "3.12"  # 與 README 的前置需求一致
           cache: pip
           cache-dependency-path: backend/requirements-dev.txt
 
@@ -61,6 +61,9 @@ jobs:
 
       - name: 語法編譯檢查
         run: python -m compileall -q app
+
+      - name: 單元測試(pytest,使用獨立的 mqa_test 資料庫)
+        run: pytest -q
 
       - name: 啟動驗證(建表、寫入展示資料、登入、讀取 API)
         run: |

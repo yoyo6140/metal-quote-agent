@@ -10,3 +10,4 @@ apscheduler>=3.10,<4
 httpx>=0.27
 tzdata
 google-adk>=2.17
+openpyxl>=3.1
