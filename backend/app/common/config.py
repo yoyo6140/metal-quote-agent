@@ -6,6 +6,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://mqa:mqa@localhost:5455/mqa"
+    # 注意:這個預設值只給本機開發用,程式碼公開後任何人都看得到。
+    # 正式環境一定要在 .env 另外設定 JWT_SECRET(至少 32 字元的隨機字串),否則別人可以偽造登入 token。
     jwt_secret: str = "dev-only-secret-change-me-in-production-0000"
     jwt_hours: int = 12
     cors_origins: str = "http://localhost:5173"

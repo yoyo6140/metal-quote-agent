@@ -100,6 +100,7 @@
 - shadcn CLI 的坑:會把冷門套件 `cn` 加回 `package.json`(應改用 `clsx` + `tailwind-merge` 的 `@/lib/utils`);因為 tsconfig 沒有 `baseUrl`,有時會把檔案建在 `frontend/@/` 這個錯誤資料夾,要搬回 `src/` 並刪掉。
 - Windows:cmd 不吃 `.venv/Scripts/python` 這種斜線路徑,啟用虛擬環境後直接用 `python`。Git Bash 的 curl 直接帶中文 JSON 會編碼錯誤,測試請用 Python 送請求並設 `PYTHONUTF8=1`。
 - **換行符號**:使用者的 Windows git 開了 `core.autocrlf`(工作目錄 CRLF、repo 內 LF)。用 Linux 環境的 git 操作時要加 `-c core.autocrlf=true`,否則會看到幾十個檔案「整份被改」;不要手動把檔案改成 LF 或 CRLF。
+- **JWT_SECRET 正式環境必須另外設定**:`config.py` 有寫死的開發用預設值,repo 公開後人人看得到;VPS 的 `.env` 沒設的話別人可偽造登入(拿到主管權限)。產生方式見 `backend/.env.example`。
 - `.env` 類檔案不要讀、不要改(使用者權限規則禁止);範例在 `backend/.env.example`。
 
 ## 檢查指令
