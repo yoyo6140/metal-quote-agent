@@ -76,6 +76,23 @@ def test_cannot_delete_others_or_approved(client, login):
     assert client.delete(f"/api/orders/{approved['id']}", headers=login("manager")).status_code == 409
 
 
+def test_concession_preview(client, login):
+    """讓利:折扣 % 所有角色可用;目標毛利率限經理、主管(業務 403)。建議單價維持正常價。"""
+    product = client.get("/api/products", params={"q": "支架"}, headers=login("sales")).json()[0]
+    pid = product["id"]
+
+    def preview(who, **extra):
+        return client.post("/api/orders/preview", json={"items": [{"product_id": pid, "qty": 100, **extra}]}, headers=login(who))
+
+    normal = preview("sales").json()["items"][0]
+    off = preview("sales", discount_pct=5).json()["items"][0]
+    assert off["system_unit_price"] == normal["final_unit_price"]
+    assert off["final_unit_price"] == round(normal["final_unit_price"] * 0.95, 2)
+    assert preview("sales", target_margin_pct=10).status_code == 403
+    m = preview("manager", target_margin_pct=10).json()["items"][0]
+    assert abs(m["final_margin"] - 0.10) < 0.001
+
+
 def read_xlsx(content: bytes) -> dict[str, list[tuple]]:
     from io import BytesIO
 

@@ -13,6 +13,9 @@ D = Decimal
 class ItemIn(BaseModel):
     product_id: int
     qty: int = Field(gt=0, le=1_000_000)
+    # 讓利(擇一):正常售價再讓幾 %(所有角色);毛利率降到幾 %(限經理、主管,因為等於透露成本)
+    discount_pct: Decimal | None = Field(default=None, gt=0, lt=100)
+    target_margin_pct: Decimal | None = Field(default=None, ge=0, lt=100)
 
 
 class OrderIn(BaseModel):
