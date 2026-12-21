@@ -12,7 +12,7 @@ from decimal import Decimal
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..common.clock import today_tw
@@ -20,6 +20,7 @@ from ..common.config import settings as app_settings
 from ..common.db import get_db
 from ..common.deps import can_see_cost, current_user, manager_up
 from ..customer.model import Customer
+from ..overview.model import NotificationRead
 from ..price.service import latest_prices
 from ..product.model import Product
 from ..setting.service import get_settings
@@ -238,6 +239,22 @@ def cancel_quote(oid: int, db: Session = Depends(get_db), user: User = Depends(c
     db.commit()
     db.refresh(o)  # 重新載入,回傳的狀態紀錄才會包含這次取消
     return out(db, o, user)
+
+
+@router.delete("/{oid}")
+def delete_pending(oid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """刪除新增錯誤的待審核單(真的刪除,不留紀錄)。業務只能刪自己的單;核可後的單不可刪。"""
+    o = load_order(db, oid, user)
+    if o.status != "待審核":
+        raise HTTPException(409, "只有待審核的單據可刪除")
+    log_ids = [lg.id for lg in o.logs]
+    if log_ids:
+        db.execute(delete(NotificationRead).where(NotificationRead.log_id.in_(log_ids)))
+    for lg in list(o.logs):
+        db.delete(lg)
+    db.delete(o)
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/{oid}/approve")

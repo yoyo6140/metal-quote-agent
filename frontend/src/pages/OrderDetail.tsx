@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useConfirm } from '@/components/confirm'
 import { Input } from '@/components/ui/input'
 import { api, grams, money, pct, price } from '../api'
@@ -45,6 +45,7 @@ function ItemRow({ it, oid, editable, showCost, pv, onDraft, onSaved, onError }:
 
 export default function OrderDetail() {
   const { id } = useParams()
+  const nav = useNavigate()
   const { data: o, error, setData } = useLoad(() => api<any>(`/api/orders/${id}`), [id])
   const [err, setErr] = useState('')
   const [note, setNote] = useState('')
@@ -86,6 +87,10 @@ export default function OrderDetail() {
   const cancelQuote = async () => {
     if (!await confirm({ title: '取消報價', description: `客戶不買了?${o.order_no} 會變成「已取消」,之後不能再修改或送審。`, confirmText: '取消報價', cancelText: '返回', danger: true })) return
     act(() => api(`/api/orders/${o.id}/cancel`, 'POST'))
+  }
+  const remove = async () => {
+    if (!await confirm({ title: '刪除這張單據', description: `確定要刪除 ${o.order_no}?會整張刪掉且無法復原,適用於新增錯誤的單。`, confirmText: '刪除', cancelText: '返回', danger: true })) return
+    try { await api(`/api/orders/${o.id}`, 'DELETE'); nav('/orders') } catch (e: any) { setErr(e.message) }
   }
   const approve = async () => {
     if (!await confirm({ title: '核可並下單', description: `核可 ${o.order_no}(合計 ${money(o.total_amount)})後會直接變成「已下單」,價格與數量將鎖定。`, confirmText: '核可' })) return
@@ -132,10 +137,16 @@ export default function OrderDetail() {
           <div className="flex justify-end gap-2">
             <button className={btnPrimary} onClick={approve}>核可(下單)</button>
             <button className={btnDanger} onClick={reject}>拒絕</button>
+            <button className={btnDanger} onClick={remove}>刪除</button>
           </div>
         </Card>
       )}
-      {o.status === '待審核' && !canReview && <Card className="text-sm text-muted-foreground">已送審,等待經理審核中。審核期間仍可修改單價與數量。</Card>}
+      {o.status === '待審核' && !canReview && (
+        <Card className="space-y-2">
+          <p className="text-sm text-muted-foreground">已送審,等待經理審核中。審核期間仍可修改單價與數量;若新增錯誤可直接刪除。</p>
+          <div className="flex justify-end"><button className={btnDanger} onClick={remove}>刪除</button></div>
+        </Card>
+      )}
 
       {o.next_statuses.length > 0 && (
         <Card className="space-y-2"><h3 className="font-bold">切換狀態</h3>
