@@ -49,6 +49,15 @@ def _propose(action: dict) -> None:
         lst.append(action)
 
 
+MONEY_BEFORE = re.compile(r"(價值|金額|總額|總價|預算|NT\$|\$|台幣|新台幣)\s*$")
+MONEY_AFTER = re.compile(r"^\s*(元|塊|圓|NTD|的單|的訂單|的報價|的案子|的生意)")
+
+
+def _is_money(text: str, start: int, end: int) -> bool:
+    """數字前後是金額用語(價值、元、「的訂單」…)就是金額,不是數量。"""
+    return bool(MONEY_BEFORE.search(text[max(0, start - 6):start]) or MONEY_AFTER.search(text[end:end + 6]))
+
+
 def _user_numbers(tc) -> set:
     """這段對話中「使用者自己說過」的數字(支援 1,000、2萬、1.5萬、3千)。
     用來擋住 AI 自己編數量(例如從「1000 萬的單」反推出 20 萬件)。"""
@@ -60,7 +69,10 @@ def _user_numbers(tc) -> set:
     if current:
         texts += [p.text or "" for p in current.parts or []]
     nums = set()
-    for m in re.finditer(r"(\d[\d,]*(?:\.\d+)?)\s*(萬|万|千|[kK])?", " ".join(texts)):
+    text = " ".join(texts)
+    for m in re.finditer(r"(\d[\d,]*(?:\.\d+)?)\s*(萬|万|千|[kK])?", text):
+        if _is_money(text, m.start(), m.end()):
+            continue  # 「20 萬的訂單」「價值 200 萬」說的是金額,不能當數量
         value = Decimal(m.group(1).replace(",", "")) * {"萬": 10000, "万": 10000, "千": 1000, "k": 1000, "K": 1000}.get(m.group(2) or "", 1)
         nums.add(value.normalize())  # Decimal(5) == 5,整數數量可以直接比對;小數(2.5%)也保留
     return nums
@@ -212,7 +224,12 @@ def search_customers(keyword: str, tool_context: ToolContext) -> dict:
 
 def get_today_prices(tool_context: ToolContext) -> dict:
     """查今日五種金屬(金、銀、銅、鐵、鎢)價格與漲跌幅,單位為新台幣/公克。"""
-    return _run("get_today_prices", tool_context, {}, lambda db, user: {"prices": prices_today(db, user)})
+    def fn(db, user):
+        prices = prices_today(db, user)
+        if not prices:  # 抓價失敗或今天還沒抓到:明確告訴模型,避免含糊或猜數字
+            return {"error": "目前沒有今天的金屬價格資料,請稍後再查,或請主管到系統管理更新價格。"}
+        return {"prices": prices}
+    return _run("get_today_prices", tool_context, {}, fn)
 
 
 def _all_orders(db, user, q=None, status=None, date_from=None, date_to=None) -> list[dict]:
