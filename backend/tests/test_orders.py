@@ -60,6 +60,22 @@ def test_cannot_cancel_others_or_submitted(client, login):
     assert client.post(f"/api/orders/{submitted['id']}/cancel", headers=login("sales")).status_code == 409
 
 
+def test_delete_pending_order(client, login):
+    sales = login("sales")
+    o = new_quote(client, sales)
+    assert client.delete(f"/api/orders/{o['id']}", headers=sales).status_code == 409  # 待報價不能刪
+    assert client.post(f"/api/orders/{o['id']}/submit", headers=sales).status_code == 200
+    assert client.delete(f"/api/orders/{o['id']}", headers=login("manager")).status_code == 200
+    assert client.get(f"/api/orders/{o['id']}", headers=sales).status_code == 404
+
+
+def test_cannot_delete_others_or_approved(client, login):
+    other = next(o for o in all_orders(client, login("manager")) if o["sales_name"] != "林業務" and o["status"] == "待審核")
+    assert client.delete(f"/api/orders/{other['id']}", headers=login("sales")).status_code == 404
+    approved = next(o for o in all_orders(client, login("manager")) if o["status"] == "已下單")
+    assert client.delete(f"/api/orders/{approved['id']}", headers=login("manager")).status_code == 409
+
+
 def read_xlsx(content: bytes) -> dict[str, list[tuple]]:
     from io import BytesIO
 
