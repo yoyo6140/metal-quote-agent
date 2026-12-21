@@ -9,6 +9,7 @@
 - **第二階段(AI 聊天自動報價)已完成並在 `adk web` 實測**:用 Google ADK + Gemini,見下方「AI 聊天(ADK)」。前端聊天視窗也已實測:報價卡、候選按鈕、今日剩餘次數都正常。
 - GitHub:`yoyo6140/metal-quote-agent`,`main` 已推送(2026-12-17 已改寫歷史移除舊 commit 的 Claude 共同作者並強制推送,commit 編號因此改變;本機備份分支 `backup-before-rewrite` 可刪);CI 分成 `.github/workflows/ci-backend.yml` 與 `ci-frontend.yml`(用 paths 篩選,只改一邊不會跑另一邊),後端 CI 改用 Python 3.12,驗證 README 寫的最低版本(使用者本機是 3.14)。
 - 未 commit 的改動以 `git status` 為準。
+- **分支規則改為「一支工作分支累積所有改動,使用者說 push 才推」**(2026-12-21 使用者拍板,詳見 CLAUDE.md)。目前的工作分支是 `fix/deploy-fail-on-error`(set -e 那次已推過;之後的 commit 都先留在本機)。
 
 ## 技術與啟動
 - 後端 FastAPI + SQLAlchemy 2 + PostgreSQL;前端 React + Vite + TypeScript + Tailwind v4 + shadcn/ui(base-ui 版,不是 Radix)。
