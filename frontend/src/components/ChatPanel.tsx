@@ -144,7 +144,15 @@ export function ChatPanel({ messages, busy, remaining, onSend, onAction, onClose
             ))}
           </div>
         ))}
-        {busy && <div className="text-sm text-muted-foreground">思考中…</div>}
+        {busy && (
+          <div className="flex w-fit items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground" aria-live="polite">
+            思考中
+            {/* 三個點依序跳動 */}
+            <span className="flex gap-1">
+              {[0, 150, 300].map(d => <span key={d} className="size-1.5 animate-bounce rounded-full bg-current" style={{ animationDelay: `${d}ms` }} />)}
+            </span>
+          </div>
+        )}
         <div ref={end} />
       </div>
 
