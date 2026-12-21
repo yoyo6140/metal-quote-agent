@@ -2,14 +2,14 @@
 
 給接手的 AI 看的簡短狀態說明。**開始工作前先讀這份;完成一段工作後更新它。** 規格以 `AI agent 報價系統設計文件.md` 為準,這份只記「現況、決策、陷阱」。
 
-最後更新:2026-12-21(新增待審核單可刪除;修正自動部署設定檔路徑)
+最後更新:2026-12-21(待審核單可刪除;修正自動部署並排除 VPS 假成功;分支改為單一工作分支)
 
 ## 現況
 - **第一階段(手動流程)已完成**:登入與三種角色、商品與客戶、每日抓價、新增報價單、審核、狀態切換、Email 通知、系統管理。
 - **第二階段(AI 聊天自動報價)已完成並在 `adk web` 實測**:用 Google ADK + Gemini,見下方「AI 聊天(ADK)」。前端聊天視窗也已實測:報價卡、候選按鈕、今日剩餘次數都正常。
 - GitHub:`yoyo6140/metal-quote-agent`,`main` 已推送(2026-12-17 已改寫歷史移除舊 commit 的 Claude 共同作者並強制推送,commit 編號因此改變;本機備份分支 `backup-before-rewrite` 可刪);CI 分成 `.github/workflows/ci-backend.yml` 與 `ci-frontend.yml`(用 paths 篩選,只改一邊不會跑另一邊),後端 CI 改用 Python 3.12,驗證 README 寫的最低版本(使用者本機是 3.14)。
 - 未 commit 的改動以 `git status` 為準。
-- **分支規則改為「一支工作分支累積所有改動,使用者說 push 才推」**(2026-12-21 使用者拍板,詳見 CLAUDE.md)。目前的工作分支是 `fix/deploy-fail-on-error`(set -e 那次已推過;之後的 commit 都先留在本機)。
+- **分支規則改為「一支工作分支累積所有改動,使用者說 push 才推」**(2026-12-21 使用者拍板,詳見 CLAUDE.md)。目前的工作分支是 `fix/deploy-fail-on-error`(set -e 那次已推過並合併;之後的 commit 都先留在本機)。
 
 ## 技術與啟動
 - 後端 FastAPI + SQLAlchemy 2 + PostgreSQL;前端 React + Vite + TypeScript + Tailwind v4 + shadcn/ui(base-ui 版,不是 Radix)。
@@ -39,7 +39,8 @@
 - **客戶可刪除(軟刪除)**:`DELETE /api/customers/{id}` 限經理、主管;客戶沒有訂單,或訂單都已結束(已完成、已拒絕、已取消)才可刪;只標記 `customers.is_deleted`,歷史訂單的客戶名稱照舊。清單、下拉選單、新建單據都排除已刪除客戶。這是新欄位,舊資料庫要手動 `ALTER TABLE customers ADD COLUMN is_deleted boolean NOT NULL DEFAULT false`(本機資料庫已做)。
 - **已移除「金屬漲跌」提醒規則**(使用者要求):單據列表/詳情不再顯示 ⚠ 漲跌提醒,金屬價格頁只顯示漲跌幅數字、不標警示;「規則」頁只剩量大折扣級距。`price_stale`(價格未更新)提醒仍保留。
 - 送審、核可、拒絕、取消後都會 `db.refresh(o)`,回傳的狀態紀錄才包含這次變更(原本缺,要重新整理才看得到)。確認視窗新增 `cancelText`,「取消報價」「取消訂單」的關閉鈕改叫「返回」。
-- **待報價可取消**(使用者採納建議):`POST /api/orders/{id}/cancel`,只限待報價,業務只能取消自己的單,不寄信,狀態「已取消」(與下單後取消同一個終點狀態;總覽「當月訂單」只算已下單以後,不受影響)。單據頁待報價區塊有「取消報價」按鈕。AI 沒有取消工具。
+- **待報價可取消**(使用者採納建議):`POST /api/orders/{id}/cancel`,只限待報價,業務只能取消自己的單,不寄信,狀態「已取消」(與下單後取消同一個終點狀態;總覽「當月訂單」只算已下單以後,不受影響)。單據頁待報價區塊有「取消報價」按鈕。經理、主管可取消任一張待報價單(按鈕不分角色,只看狀態)。AI 沒有取消工具。
+  - 與設計文件的差異(使用者尚未決定是否要改):設計文件寫業務可切換/取消**自己已下單**的單,程式目前只開放經理、主管。
 - **待審核單可刪除**(使用者要求,避免新增錯誤無法清掉):`DELETE /api/orders/{id}`,只限待審核,業務只能刪自己的、經理/主管可刪任一張;是**真的刪除**(連同明細、狀態紀錄與對應通知已讀),不留紀錄。單據頁待審核區塊有「刪除」鈕(彈窗確認),刪完回列表。AI 沒有刪除工具;AI 建單本來就是預覽卡片按「確認建立」才寫入。
 - **展示資料(空資料庫才建立)**:`seed.py` 讀 `seed_data.py`,完全空的資料庫會建立 6 帳號、8 客戶、10 商品、固定金屬價格(昨天與前天各一筆,銀漲幅 >3% 會有警示)與 22 張涵蓋所有狀態的訂單(金額走正式的 `order/service.py` 計算)。啟動時若今天沒有價格仍會抓一次。**gold test**:`backend/gold/seed_stats.py` 統計並與 `gold/seed_gold.json` 比對(`python -m gold.seed_stats`);改 `seed_data.py` 後要 `--write` 更新標準答案。已用全新資料庫驗證過(建立、重複執行、再建一次結果一致、故意改資料會失敗),使用者既有資料庫未動。
 - **配料公克數一律整數、商品不計損耗**(使用者拍板):已移除 `products.loss_rate`,`product_materials.grams` 為整數;材料成本 = Σ(公克 × 單價)。展示商品的配方因此改成整數(例如鍍金連接器端子 = 銅 8 g + 金 1 g,金子貴所以訂單數量很小),gold 標準答案已重建。舊資料庫要手動 `ALTER TABLE products DROP COLUMN loss_rate; ALTER TABLE product_materials ALTER COLUMN grams TYPE integer USING round(grams)::integer`(本機已做並重新 seed)。舊訂單的快照仍有小數公克與 `loss_rate`,不影響顯示。
@@ -50,7 +51,9 @@
 - 介面:確認/刪除/取消/核可/送審/切換狀態/覆蓋價格一律彈窗確認(`components/confirm.tsx` 的 `useConfirm`);新增、編輯使用者與商品用彈窗;訂單列表每頁 12 筆,有搜尋、日期區間、狀態篩選;價格走勢圖已移除(後端 history API 保留);登入頁可顯示密碼;按鈕統一手指游標。
 
 - **自動部署**:`.github/workflows/deploy.yml`(push 到 `main` 時 SSH 進 VPS 的 `/opt/app`,git pull 後 `docker compose -f docker-compose.prod.yml up -d --build`)。原本誤放在 `.github/workflows/workflows/`,GitHub 不會執行,導致網站停在舊版(AI 還是直接建單);2026-12-21 已搬到正確位置,合進 `main` 後才會生效。需要 repo secrets:`VPS_HOST`、`VPS_USER`、`VPS_SSH_KEY`。
-  - **陷阱**:`appleboy/ssh-action` 預設只看最後一行指令的結束碼,中間 `cd`、`git pull`、`docker compose` 失敗仍會顯示綠勾。2026-12-21 第一次部署 22 秒「成功」但站上前端仍是舊版(線上 bundle 沒有 `/cancel`),已在 script 開頭加 `set -e`(分支 `fix/deploy-fail-on-error`)。真正失敗原因要看 Actions 的 SSH 步驟紀錄。
+  - **陷阱**:`appleboy/ssh-action` 預設只看最後一行指令的結束碼,中間 `cd`、`git pull`、`docker compose` 失敗仍會顯示綠勾。已在 script 開頭加 `set -e`(PR #20,已合進 dev、main)。真正失敗原因要看 Actions 的「Deploy via SSH」輸出(git pull 在 Docker 建置訊息之前)。
+  - **2026-12-21 部署假成功事件**:第一次自動部署 12 秒綠勾,但正式站 https://quote.yoyodev.win 仍是舊版(使用者因此看不到「取消報價」)。原因:VPS `/opt/app` 裡有早期手動放的 `Caddyfile`、`Dockerfile.web`、`backend/Dockerfile`、`docker-compose.prod.yml`(未被 git 追蹤),後來 repo 也有同名檔,`git pull` 因「untracked files would be overwritten」中止,Docker 用舊原始碼全快取重建(容器只顯示 Running、沒有 Recreated)。使用者已在 VPS 把這 4 個檔備份到 `~/deploy-backup` 後刪除,再 pull 並重建,站上已確認是新版。**部署相關檔案以後只在 repo 改,不要在 VPS 手動改。**
+  - 驗證正式站版本的方法:抓首頁的 `/assets/index-*.js`,搜尋新功能才有的字串(例如 `/cancel`),並看首頁的 `Last-Modified`。
 
 ## AI 聊天(ADK)
 - **選 ADK 的原因(使用者拍板)**:面試被問如何除錯時,可在本機開 `adk web` 讓對方看每一步的模型呼叫、工具呼叫與參數(Trace)。**模型用 Gemini**(不是規格書原寫的 Claude),預設 `gemini-3.5-flash-lite`,用環境變數 `CHAT_MODEL` 切換;金鑰 `GOOGLE_API_KEY`(放 `backend/.env`,`common/config.py` 讀入後設進環境變數,沒設則 `/api/chat` 回 503)。免費額度:Flash Lite 每天 500 次請求(一則訊息會呼叫模型 2~4 次)。
