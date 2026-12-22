@@ -101,15 +101,15 @@ function Card({ c }: { c: ChatCard }) {
 
 const SUGGESTIONS = ['幫宏達電子報價:銀銅電接點 500 件', '鎢銅電極 100 件要多少錢?', '今天金價多少?']
 
-export function ChatPanel({ messages, busy, remaining, onSend, onAction, onClose }: { messages: ChatMsg[]; busy: boolean; remaining: number | null; onSend: (text: string) => void; onAction: (text: string, card: ChatCard) => void; onClose: () => void }) {
+export function ChatPanel({ open, messages, busy, remaining, onSend, onAction, onClose }: { open: boolean; messages: ChatMsg[]; busy: boolean; remaining: number | null; onSend: (text: string) => void; onAction: (text: string, card: ChatCard) => void; onClose: () => void }) {
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [messages, busy])
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [messages, busy, open])
 
   const send = (t = text) => { const v = t.trim(); if (!v || busy) return; onSend(v); setText('') }
 
   return (
-    <aside className="fixed inset-0 z-30 flex flex-col border-l bg-card text-card-foreground md:static md:z-auto md:w-96 md:shrink-0">
+    <aside className={`${open ? 'flex' : 'hidden'} fixed inset-0 z-30 flex-col border-l bg-card text-card-foreground md:static md:z-auto md:w-96 md:shrink-0`}>
       <div className="flex items-center border-b px-4 py-2.5">
         <div>
           <h2 className="font-bold">AI 報價助理</h2>
@@ -144,12 +144,20 @@ export function ChatPanel({ messages, busy, remaining, onSend, onAction, onClose
             ))}
           </div>
         ))}
-        {busy && <div className="text-sm text-muted-foreground">思考中…</div>}
+        {busy && (
+          <div className="flex w-fit items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground" aria-live="polite">
+            思考中
+            {/* 三個點依序跳動 */}
+            <span className="flex gap-1">
+              {[0, 150, 300].map(d => <span key={d} className="size-1.5 animate-bounce rounded-full bg-current" style={{ animationDelay: `${d}ms` }} />)}
+            </span>
+          </div>
+        )}
         <div ref={end} />
       </div>
 
       <form className="flex items-end gap-2 border-t p-3" onSubmit={e => { e.preventDefault(); send() }}>
-        <Textarea className="max-h-32 min-h-9 flex-1 resize-none" rows={1} placeholder="輸入訊息,Enter 送出、Shift+Enter 換行" value={text}
+        <Textarea className="max-h-32 min-h-9 flex-1 resize-none" rows={1} maxLength={2000} placeholder="輸入訊息,Enter 送出、Shift+Enter 換行" value={text}
           onChange={e => setText(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} />
         <button type="submit" className={btnPrimary} disabled={!text.trim() || busy}>送出</button>

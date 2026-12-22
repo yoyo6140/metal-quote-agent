@@ -18,7 +18,9 @@ def search_products(q: str = "", db: Session = Depends(get_db), user: User = Dep
     prods = list(db.scalars(select(Product).where(Product.is_active.is_(True)).order_by(Product.id)))
     q = q.strip().lower()
     if q:
-        prods = [p for p in prods if q in p.name.lower() or any(q in a.alias.lower() or a.alias.lower() in q for a in p.aliases)]
+        # 先找名稱或別名包含關鍵字的;都沒有才反過來找「關鍵字包含別名」的,否則打完整商品名也會多撈到別名較短的其他商品
+        hit = [p for p in prods if q in p.name.lower() or any(q in a.alias.lower() for a in p.aliases)]
+        prods = hit or [p for p in prods if any(a.alias.lower() in q for a in p.aliases)]
     return [product_out(p) for p in prods]
 
 

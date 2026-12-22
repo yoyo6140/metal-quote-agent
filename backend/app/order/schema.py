@@ -49,6 +49,10 @@ class ItemPatch(BaseModel):
     unit_price: Decimal | None = Field(default=None, gt=0)
 
 
+class ApproveIn(BaseModel):
+    expected_total: Decimal | None = None  # 核可者畫面上看到的合計,與目前金額不同就擋下
+
+
 class RejectIn(BaseModel):
     reason: str = Field(min_length=1)
 

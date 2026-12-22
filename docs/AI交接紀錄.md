@@ -2,14 +2,14 @@
 
 給接手的 AI 看的簡短狀態說明。**開始工作前先讀這份;完成一段工作後更新它。** 規格以 `AI agent 報價系統設計文件.md` 為準,這份只記「現況、決策、陷阱」。
 
-最後更新:2026-12-21(待審核單可刪除;修正自動部署並排除 VPS 假成功;分支改為單一工作分支)
+最後更新:2026-12-22(邏輯檢查的 10 項漏洞全部修正,新增 AI 價格評估)
 
 ## 現況
 - **第一階段(手動流程)已完成**:登入與三種角色、商品與客戶、每日抓價、新增報價單、審核、狀態切換、Email 通知、系統管理。
 - **第二階段(AI 聊天自動報價)已完成並在 `adk web` 實測**:用 Google ADK + Gemini,見下方「AI 聊天(ADK)」。前端聊天視窗也已實測:報價卡、候選按鈕、今日剩餘次數都正常。
 - GitHub:`yoyo6140/metal-quote-agent`,`main` 已推送(2026-12-17 已改寫歷史移除舊 commit 的 Claude 共同作者並強制推送,commit 編號因此改變;本機備份分支 `backup-before-rewrite` 可刪);CI 分成 `.github/workflows/ci-backend.yml` 與 `ci-frontend.yml`(用 paths 篩選,只改一邊不會跑另一邊),後端 CI 改用 Python 3.12,驗證 README 寫的最低版本(使用者本機是 3.14)。
 - 未 commit 的改動以 `git status` 為準。
-- **分支規則改為「一支工作分支累積所有改動,使用者說 push 才推」**(2026-12-21 使用者拍板,詳見 CLAUDE.md)。目前的工作分支是 `fix/deploy-fail-on-error`(set -e 那次已推過並合併;之後的 commit 都先留在本機)。
+- **分支規則改為「一支工作分支累積所有改動,使用者說 push 才推」**(2026-12-21 使用者拍板,詳見 CLAUDE.md)。目前的工作分支是 `feature/chat-thinking-animation`(12-21 的動畫已推、尚未合併進 `dev`;12-22 的修正只在本機 commit)。
 
 ## 技術與啟動
 - 後端 FastAPI + SQLAlchemy 2 + PostgreSQL;前端 React + Vite + TypeScript + Tailwind v4 + shadcn/ui(base-ui 版,不是 Radix)。
@@ -90,9 +90,25 @@
   - 「開一張 20 萬的訂單」原本被當成 20 萬件 → `_user_numbers` 排除金額用語(`_is_money`:前有價值/金額/NT$,後接元/塊/的單/的訂單…),提示規則 2 補充。
   - 提示規則 9 擴大為不提工具、參數等內部用語;`get_today_prices` 沒價格時回明確 error。
   - 仍有的小毛病:模型偶爾自稱使用者(「我是林業務」);曾說「系統折扣幅度有限制」(其實沒有)。
-- **order_cost_summary**(限經理、主管):多張單的合計金額、總成本、整體毛利率、依商品分組、原物料用量(price_snapshot 每件公克 × 數量),預設排除已取消/已拒絕。原因:AI 曾逐張 get_order 再自己加總成本與毛利率(違反「不自己算」),問原物料用量則查不到。提示要求加總一律用 order_stats / order_cost_summary。
+- **order_cost_summary**(限經理、主管):多張單的合計金額、總成本、整體毛利率、依商品分組、原物料用量(price_snapshot 每件公克 × 數量),預設只算已下單以後的單(2026-12-22 起)。原因:AI 曾逐張 get_order 再自己加總成本與毛利率(違反「不自己算」),問原物料用量則查不到。提示要求加總一律用 order_stats / order_cost_summary。
 - **評估集(黃金試題)**:`adk_agents/quote_agent_sales/basic.evalset.json`(9 題)、`quote_agent_manager/basic.evalset.json`(3 題),只比對工具軌跡(EXACT,含參數),`test_config.json` 門檻 1.0;全部不寫入資料庫。需要 `pip install -r requirements-eval.txt`(`google-adk[eval]`,CI 不裝)。2026-12-18 跑過:sales 9/9、manager 3/3 通過(全部約 2 分鐘、30 多次模型呼叫)。題目只放「模型一定會這樣做」的軌跡:原本「我是經理,查 ID 2」預期先呼叫 get_current_user,但模型有時直接 get_order,權限一樣被後端擋下,屬於題目太嚴而非 bug,已改成「查 ID 2」只預期 get_order。
 - 小問題:模型偶爾把自己講成使用者(「我是林業務…」),可在系統提示要求稱呼使用者為「您」。
+
+## 2026-12-22 邏輯檢查與修正
+- 已修 6 項(使用者同意):
+  - `ChatPanel` 關閉時只隱藏、**不要改回條件式渲染**(卸載會讓確認卡片忘記已按過,重開能重複建單)。
+  - 單據頁有未儲存的修改時,送審與核可鈕停用並提示;沒有未儲存修改時合計一律用單據實際值。
+  - 聊天只帶最近 40 則、每則 2000 字(對齊後端上限)。
+  - 商品搜尋先找「名稱/別名包含關鍵字」,沒有才反過來找「關鍵字包含別名」。
+  - AI `preview_item_change` 新增 `extra_discount_pct`:「再讓 3%」從目前單價算;`discount_pct`(打 95 折)仍以正常價算。
+  - 客戶通知信與內部信分開寄,客戶信不含操作者、備註、同事信箱(`order/router.py` 的 `notify_status`)。
+- **核可時比對金額**(使用者拍板,取代「改價通知經理」):`POST /approve` 帶 `expected_total`(畫面上的合計),與目前金額不同回 409,前端重新載入並提示。業務在審核中仍可改價,不另外通知。
+- 第二批(使用者同意):
+  - 抓價失敗沿用的前一日手動價(`source=manual` 且 `is_stale`)會被之後的抓價更新;今天手動輸入的才保留。
+  - **AI 統計與總覽同一定義**:只算已下單、生產中、已完成(`overview.ORDERED`)。`order_stats` 回 `ordered_count/ordered_amount`(成交)與 `order_count/all_amount`(全部單據);`order_cost_summary` 預設只算成交,`include_pending=true` 加入待報價、待審核,指定 `status` 則照指定(取代舊的 `include_closed`)。
+  - 單價明顯打錯(四捨五入為 0,或毛利率 ≤ -9900%)回 409「單價過低」(`pricing.check_price`),避免超出 `final_margin` 的 `Numeric(8,6)`;一般虧本價仍可存,由經理判斷。
+  - **AI 價格評估** `evaluate_price`(限經理、主管;計算在 `order/service.py` 的 `evaluate_order`):與正常售價、標準毛利率的差距,用最新金屬價重算的成本與毛利率,`verdict` 由程式判斷。給模型的單據也補上 `normal_unit_price`(原本沒給,模型曾自己編正常價)。
+- 待使用者決定:docker-compose 小補強(正式站強制 `JWT_SECRET`、限制 log 大小、本機資料庫只綁 127.0.0.1、`.dockerignore`)。
 
 ## 待決與未做
 - 鐵、鎢模擬價:規格是「基準價 × (1 ± 1.5%)」,程式目前是從前一天價格隨機漫步,**兩者不一致,等使用者決定**。

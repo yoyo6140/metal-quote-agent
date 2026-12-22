@@ -26,7 +26,10 @@ function ItemRow({ it, oid, editable, showCost, pv, onDraft, onSaved, onError }:
       if (Number(qty) !== it.qty) body.qty = Number(qty)
       // 只改數量時由系統重算建議單價;有改單價才送出單價
       if (Number(unit) !== it.final_unit_price) body.unit_price = Number(unit)
-      onSaved(await api(`/api/orders/${oid}/items/${it.id}`, 'PATCH', body))
+      const r = await api(`/api/orders/${oid}/items/${it.id}`, 'PATCH', body)
+      const n = r.items.find((x: any) => x.id === it.id)
+      setQty(String(n.qty)); setUnit(String(n.final_unit_price)) // 以後端存下的值為準(例如單價四捨五入),避免仍被當成未儲存
+      onSaved(r)
     } catch (e: any) { onError(e.message) }
   }
   return (
@@ -46,7 +49,7 @@ function ItemRow({ it, oid, editable, showCost, pv, onDraft, onSaved, onError }:
 export default function OrderDetail() {
   const { id } = useParams()
   const nav = useNavigate()
-  const { data: o, error, setData } = useLoad(() => api<any>(`/api/orders/${id}`), [id])
+  const { data: o, error, setData, reload } = useLoad(() => api<any>(`/api/orders/${id}`), [id])
   const [err, setErr] = useState('')
   const [note, setNote] = useState('')
   const { confirm, ask } = useConfirm()
@@ -59,11 +62,14 @@ export default function OrderDetail() {
     if (d) n[itemId] = d; else delete n[itemId]
     return n
   }), [])
-  const editsKey = JSON.stringify(edits)
+  // 只算這張單、且仍可修改時的未儲存內容(核可後鎖定,不能再拿來試算)
+  const drafts = o && (o.status === '待報價' || o.status === '待審核') ? Object.entries(edits).filter(([k]) => o.items.some((i: any) => i.id === Number(k))) : []
+  const unsaved = drafts.length > 0
+  const editsKey = JSON.stringify(drafts)
   useEffect(() => {
     if (!o) return
     const t = setTimeout(() => {
-      api(`/api/orders/${o.id}/preview`, 'POST', { items: Object.entries(edits).map(([id, d]) => ({ item_id: Number(id), ...d })) }).then(setPv).catch(() => setPv(null))
+      api(`/api/orders/${o.id}/preview`, 'POST', { items: drafts.map(([id, d]) => ({ item_id: Number(id), ...d })) }).then(setPv).catch(() => setPv(null))
     }, 250)
     return () => clearTimeout(t)
   }, [o, editsKey]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -94,12 +100,16 @@ export default function OrderDetail() {
   }
   const approve = async () => {
     if (!await confirm({ title: '核可並下單', description: `核可 ${o.order_no}(合計 ${money(o.total_amount)})後會直接變成「已下單」,價格與數量將鎖定。`, confirmText: '核可' })) return
-    act(() => api(`/api/orders/${o.id}/approve`, 'POST'))
+    // 帶上畫面看到的合計:審核中業務仍可改價,金額不同時後端會擋下,這裡重新載入最新內容
+    setErr('')
+    try { setData(await api(`/api/orders/${o.id}/approve`, 'POST', { expected_total: o.total_amount })) } catch (e: any) { setErr(e.message); reload() }
   }
   const reject = async () => {
     const reason = await ask({ title: '拒絕這張單據', description: `拒絕後 ${o.order_no} 成為終點,不能再修改,業務需重新新增。`, reasonLabel: '拒絕原因(必填)', confirmText: '確認拒絕', danger: true })
     if (reason) act(() => api(`/api/orders/${o.id}/reject`, 'POST', { reason }))
   }
+  const totals = unsaved && pv ? pv : o // 沒有未儲存的修改時,一律顯示單據實際金額
+  const unsavedHint = unsaved && <p className="text-right text-sm text-amber-700">有尚未儲存的修改,請先按該列的「儲存」。</p>
   const head = ['商品', '數量', '單價', '量大折扣', '小計', ...(canReview ? ['成本/件', '毛利率'] : []), ...(editable ? [''] : [])]
   return (
     <div className="space-y-4">
@@ -115,8 +125,8 @@ export default function OrderDetail() {
           {o.items.map((it: any) => <ItemRow key={`${it.id}-${it.qty}-${it.final_unit_price}`} it={it} oid={o.id} editable={editable} showCost={canReview} pv={pv?.items.find((x: any) => x.key === it.id)} onDraft={onDraft} onSaved={setData} onError={setErr} />)}
         </Table>
         <div className="mt-3 flex flex-wrap justify-end gap-6 text-right">
-          {canReview && <span className="text-sm text-muted-foreground">總成本 {money(pv?.total_cost ?? o.total_cost)} · 毛利率 {pct(pv?.total_margin ?? o.total_margin)}</span>}
-          <b>合計 {money(pv?.total_amount ?? o.total_amount)}</b>
+          {canReview && <span className="text-sm text-muted-foreground">總成本 {money(totals.total_cost)} · 毛利率 {pct(totals.total_margin)}</span>}
+          <b>合計{unsaved && '(未儲存)'} {money(totals.total_amount)}</b>
         </div>
         {canReview && pv?.materials && <p className="mt-1 text-right text-xs text-muted-foreground">原物料用量:{pv.materials.map((m: any) => `${m.name} ${grams(m.grams)}`).join('、')}</p>}
       </Card>
@@ -125,8 +135,9 @@ export default function OrderDetail() {
       {o.status === '待報價' && (
         <Card className="space-y-2">
           <p className="text-sm text-muted-foreground">客戶確定要買時,按下「確認要買」送交經理審核;客戶不買就取消報價。送審前可修改單價與數量。</p>
+          {unsavedHint}
           <div className="flex justify-end gap-2">
-            <button className={btnPrimary} onClick={submit}>確認要買,送審</button>
+            <button className={btnPrimary} disabled={unsaved} onClick={submit}>確認要買,送審</button>
             <button className={btnDanger} onClick={cancelQuote}>取消報價</button>
           </div>
         </Card>
@@ -134,8 +145,9 @@ export default function OrderDetail() {
 
       {o.status === '待審核' && canReview && (
         <Card className="space-y-2">
+          {unsavedHint}
           <div className="flex justify-end gap-2">
-            <button className={btnPrimary} onClick={approve}>核可(下單)</button>
+            <button className={btnPrimary} disabled={unsaved} onClick={approve}>核可(下單)</button>
             <button className={btnDanger} onClick={reject}>拒絕</button>
             <button className={btnDanger} onClick={remove}>刪除</button>
           </div>
@@ -150,7 +162,7 @@ export default function OrderDetail() {
 
       {o.next_statuses.length > 0 && (
         <Card className="space-y-2"><h3 className="font-bold">切換狀態</h3>
-          <Input placeholder="備註(選填)" value={note} onChange={e => setNote(e.target.value)} />
+          <Input placeholder="備註(選填,不會寄給客戶)" value={note} onChange={e => setNote(e.target.value)} />
           <div className="flex justify-end gap-2">{o.next_statuses.map((s: string) => <button key={s} className={s === '已取消' ? btnDanger : btnPrimary} onClick={() => change(s)}>{s === '已取消' ? '取消訂單' : `切換為「${s}」`}</button>)}</div>
           <p className="text-xs text-muted-foreground">每次切換會寄 Email 通知業務與所有經理{o.notify_customer ? ',並通知客戶' : ''}。已完成後不可取消。</p>
         </Card>

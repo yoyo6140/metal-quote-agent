@@ -63,7 +63,8 @@ def refresh_prices(db: Session, on: date, force: bool = False, only_api: bool = 
         if only_api and m.source_type != "api":
             continue
         row = db.scalars(select(MaterialPrice).where(MaterialPrice.material_id == m.id, MaterialPrice.price_date == on)).first()
-        if row and row.source == "manual":
+        # 今天手動輸入的才保留;抓價失敗時沿用的前一日手動價(is_stale)要讓之後的抓價更新
+        if row and row.source == "manual" and not row.is_stale:
             msgs.append(f"{m.code}: 手動價格,略過")
             continue
         if row and not row.is_stale and not force:
