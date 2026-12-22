@@ -199,7 +199,11 @@ def patch_item(oid: int, item_id: int, body: ItemPatch, db: Session = Depends(ge
         raise HTTPException(404, "找不到明細")
     if body.qty is None and body.unit_price is None:
         raise HTTPException(422, "請提供數量或單價")
-    for k, v in edit_item(it, body.qty, body.unit_price, get_settings(db)).items():
+    try:
+        fields = edit_item(it, body.qty, body.unit_price, get_settings(db))
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    for k, v in fields.items():
         setattr(it, k, v)
     o.total_amount = sum((i.line_total for i in o.items), D(0))
     db.commit()
@@ -215,7 +219,10 @@ def preview_edit(oid: int, body: EditPreviewIn, db: Session = Depends(get_db), u
     rows = []
     for it in o.items:
         e = edits.get(it.id)
-        r = edit_item(it, e.qty if e else None, e.unit_price if e else None, st)
+        try:
+            r = edit_item(it, e.qty if e else None, e.unit_price if e else None, st)
+        except ValueError as err:
+            raise HTTPException(409, str(err))
         rows.append({**r, "key": it.id, "product_name": it.product.name, "total_cost": it.total_cost,
                      "materials": [{"code": m["code"], "name": m["name"], "grams": m["grams"]} for m in it.price_snapshot["materials"] if "grams" in m]})  # 舊單據的快照沒有公克數,略過
     return summarize(rows, can_see_cost(user))

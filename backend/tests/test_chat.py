@@ -34,7 +34,7 @@ def test_order_stats_matches_order_list(client, login, username):
     orders = listed(client, login(username))
     assert stats["order_count"] == len(orders) == sum(g["count"] for g in stats["groups"])
     expected = sum((Decimal(str(o["total_amount"])) for o in orders), Decimal(0))
-    assert Decimal(str(stats["total_amount"])) == expected
+    assert Decimal(str(stats["all_amount"])) == expected
     by_customer = {g["name"]: g["count"] for g in stats["groups"]}
     for o in orders:
         assert o["customer_name"] in by_customer
@@ -95,7 +95,7 @@ def test_order_cost_summary_manager_only(client, login):
     assert "error" in tools.order_cost_summary(ctx("sales"))
 
     r = tools.order_cost_summary(ctx("manager"))
-    open_orders = [o for o in listed(client, login("manager")) if o["status"] not in tools.CLOSED]
+    open_orders = [o for o in listed(client, login("manager")) if o["status"] in tools.ORDERED]
     assert r["order_count"] == len(open_orders)
     assert Decimal(str(r["total_amount"])) == sum((Decimal(str(o["total_amount"])) for o in open_orders), Decimal(0))
     # 各商品加總 = 整體(成本四捨五入到分,容許 1 分誤差)
@@ -103,8 +103,34 @@ def test_order_cost_summary_manager_only(client, login):
     assert sum(p["amount"] for p in r["by_product"]) == r["total_amount"]
     assert r["margin_pct"].endswith("%") and r["materials"] and all(m["grams"] > 0 for m in r["materials"])
 
-    with_closed = tools.order_cost_summary(ctx("manager"), include_closed=True)
-    assert with_closed["order_count"] == r["order_count"] + r["excluded_closed"]
+    pending = tools.order_cost_summary(ctx("manager"), include_pending=True)
+    assert pending["order_count"] > r["order_count"] and pending["excluded_count"] < r["excluded_count"]
+    assert tools.order_cost_summary(ctx("manager"), status="已取消")["order_count"] > 0  # 指定狀態時照指定的算
+
+
+def test_ai_month_amount_matches_overview(client, login):
+    ov = client.get("/api/overview", headers=login("manager")).json()
+    first = f"{ov['month']}-01"
+    stats = tools.order_stats(ctx("manager"), date_from=first)
+    assert (stats["ordered_count"], stats["ordered_amount"]) == (ov["month_orders"], ov["month_amount"])
+    assert sum(g["ordered_amount"] for g in stats["groups"]) == ov["month_amount"]
+    assert tools.order_cost_summary(ctx("manager"), date_from=first)["total_amount"] == ov["month_amount"]
+
+
+def test_evaluate_price(client, login):
+    o = client.post("/api/orders", json={"customer_id": 1, "items": [{"product_id": 4, "qty": 500}]}, headers=login("sales")).json()
+    assert "error" in tools.evaluate_price(o["id"], ctx("sales"))
+    r = tools.evaluate_price(o["id"], ctx("manager"))["items"][0]
+    assert r["verdict"] == "達到正常售價" and r["diff_from_normal"] == 0
+    assert r["today_unit_cost"] == r["locked_unit_cost"]  # 剛建立,金屬價相同
+    normal = r["normal_unit_price"]
+    url = f"/api/orders/{o['id']}/items/{o['items'][0]['id']}"
+    client.patch(url, json={"unit_price": 20}, headers=login("manager"))
+    r = tools.evaluate_price(o["id"], ctx("manager"))["items"][0]
+    assert r["verdict"] == "低於正常售價" and r["normal_unit_price"] == normal
+    assert r["diff_from_normal"] == round(20 - normal, 2) and r["diff_from_normal_pct"].startswith("-")
+    client.patch(url, json={"unit_price": 10}, headers=login("manager"))
+    assert "虧本" in tools.evaluate_price(o["id"], ctx("manager"))["items"][0]["verdict"]
 
 
 def test_ai_has_no_direct_write_tools():

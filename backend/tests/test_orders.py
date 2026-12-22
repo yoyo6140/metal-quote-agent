@@ -160,6 +160,16 @@ def test_approve_blocked_when_amount_changed(client, login):
     assert r.status_code == 200 and r.json()["status"] == "已下單"
 
 
+def test_absurdly_low_price_rejected(client, login):
+    sales = login("sales")
+    o = client.post("/api/orders", json={"customer_id": 1, "items": [{"product_id": 2, "qty": 10}]}, headers=sales).json()  # 鎢銅電極,成本約 141
+    url = f"/api/orders/{o['id']}/items/{o['items'][0]['id']}"
+    r = client.patch(url, json={"unit_price": 1}, headers=sales)
+    assert r.status_code == 409 and "過低" in r.json()["detail"]
+    assert client.patch(url, json={"unit_price": 0.001}, headers=sales).status_code == 409
+    assert client.patch(url, json={"unit_price": 100}, headers=sales).status_code == 200  # 虧本但合理範圍,仍可由經理判斷
+
+
 def test_export_nothing_visible(client, login):
     other = next(o for o in all_orders(client, login("manager")) if o["sales_name"] != "林業務")
     assert client.post("/api/orders/export", json={"ids": [other["id"]]}, headers=login("sales")).status_code == 404
