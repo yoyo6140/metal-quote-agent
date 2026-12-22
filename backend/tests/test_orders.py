@@ -147,6 +147,19 @@ def test_customer_mail_has_no_internal_info(client, login, monkeypatch):
     assert any("內部備註" in text for to, text in sent if customer["email"] not in to)
 
 
+def test_approve_blocked_when_amount_changed(client, login):
+    sales, manager = login("sales"), login("manager")
+    o = new_quote(client, sales)
+    client.post(f"/api/orders/{o['id']}/submit", headers=sales)
+    seen = client.get(f"/api/orders/{o['id']}", headers=manager).json()["total_amount"]
+    now = client.patch(f"/api/orders/{o['id']}/items/{o['items'][0]['id']}", json={"unit_price": 20}, headers=sales).json()["total_amount"]
+    r = client.post(f"/api/orders/{o['id']}/approve", json={"expected_total": seen}, headers=manager)
+    assert r.status_code == 409 and "金額已被修改" in r.json()["detail"]
+    assert client.get(f"/api/orders/{o['id']}", headers=manager).json()["status"] == "待審核"
+    r = client.post(f"/api/orders/{o['id']}/approve", json={"expected_total": now}, headers=manager)
+    assert r.status_code == 200 and r.json()["status"] == "已下單"
+
+
 def test_export_nothing_visible(client, login):
     other = next(o for o in all_orders(client, login("manager")) if o["sales_name"] != "林業務")
     assert client.post("/api/orders/export", json={"ids": [other["id"]]}, headers=login("sales")).status_code == 404

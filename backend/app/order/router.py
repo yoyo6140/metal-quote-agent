@@ -28,7 +28,7 @@ from ..user.model import User
 from .export import orders_xlsx
 from .model import Order, OrderItem, OrderStatusLog
 from .notify import bg_send, manager_emails
-from .schema import EditPreviewIn, ExportIn, ItemPatch, OrderIn, PreviewIn, RejectIn, StatusIn, order_out
+from .schema import ApproveIn, EditPreviewIn, ExportIn, ItemPatch, OrderIn, PreviewIn, RejectIn, StatusIn, order_out
 from .service import build_item, edit_item, summarize
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
@@ -266,11 +266,13 @@ def delete_pending(oid: int, db: Session = Depends(get_db), user: User = Depends
 
 
 @router.post("/{oid}/approve")
-def approve(oid: int, bg: BackgroundTasks, db: Session = Depends(get_db), user: User = Depends(manager_up)):
+def approve(oid: int, bg: BackgroundTasks, body: ApproveIn | None = None, db: Session = Depends(get_db), user: User = Depends(manager_up)):
     """核可即下單:待審核 → 已下單,價格與數量鎖定。"""
     o = load_order(db, oid, user)
     if o.status != "待審核":
         raise HTTPException(409, "只有待審核的單據可核可")
+    if body and body.expected_total is not None and body.expected_total != o.total_amount:
+        raise HTTPException(409, f"金額已被修改為 NT${o.total_amount:,.0f},請重新確認後再核可")
     log = add_log(db, o, "已下單", user, "經理核可")
     o.status, o.reviewed_by, o.reviewed_at = "已下單", user.id, datetime.now(timezone.utc)
     db.commit()

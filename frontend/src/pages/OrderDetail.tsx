@@ -49,7 +49,7 @@ function ItemRow({ it, oid, editable, showCost, pv, onDraft, onSaved, onError }:
 export default function OrderDetail() {
   const { id } = useParams()
   const nav = useNavigate()
-  const { data: o, error, setData } = useLoad(() => api<any>(`/api/orders/${id}`), [id])
+  const { data: o, error, setData, reload } = useLoad(() => api<any>(`/api/orders/${id}`), [id])
   const [err, setErr] = useState('')
   const [note, setNote] = useState('')
   const { confirm, ask } = useConfirm()
@@ -100,7 +100,9 @@ export default function OrderDetail() {
   }
   const approve = async () => {
     if (!await confirm({ title: '核可並下單', description: `核可 ${o.order_no}(合計 ${money(o.total_amount)})後會直接變成「已下單」,價格與數量將鎖定。`, confirmText: '核可' })) return
-    act(() => api(`/api/orders/${o.id}/approve`, 'POST'))
+    // 帶上畫面看到的合計:審核中業務仍可改價,金額不同時後端會擋下,這裡重新載入最新內容
+    setErr('')
+    try { setData(await api(`/api/orders/${o.id}/approve`, 'POST', { expected_total: o.total_amount })) } catch (e: any) { setErr(e.message); reload() }
   }
   const reject = async () => {
     const reason = await ask({ title: '拒絕這張單據', description: `拒絕後 ${o.order_no} 成為終點,不能再修改,業務需重新新增。`, reasonLabel: '拒絕原因(必填)', confirmText: '確認拒絕', danger: true })
