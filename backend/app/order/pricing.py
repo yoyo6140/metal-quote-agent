@@ -72,6 +72,12 @@ def concession_price(system_unit: Decimal, total_cost: Decimal, discount_pct=Non
     return system_unit
 
 
+def check_price(unit_price: Decimal, total_cost: Decimal) -> None:
+    """擋下明顯打錯的單價(四捨五入後為 0,或毛利率低到超出 final_margin 欄位範圍)。訊息不透露成本,業務也看得到。"""
+    if unit_price <= 0 or margin_of(unit_price, total_cost) <= -99:
+        raise ValueError(f"單價 {unit_price} 過低,請確認是否輸入錯誤")
+
+
 def line_total(unit_price: Decimal, qty: int) -> Decimal:
     return q(unit_price * qty, "1")
 

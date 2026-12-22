@@ -1,4 +1,5 @@
 """單據權限與流程:業務只看得到自己的單、看不到成本;待報價可取消。"""
+import pytest
 
 
 def all_orders(client, headers) -> list[dict]:
@@ -118,6 +119,55 @@ def test_export_excel_follows_role(client, login):
     sheets = read_xlsx(client.post("/api/orders/export", json={"ids": ids}, headers=login("manager")).content)
     head, *rows = sheets["單據"]
     assert "總成本" in head and "毛利率" in head and len(rows) == len(ids)
+
+
+@pytest.mark.parametrize("keyword, expected", [
+    ("鍍銀連接器端子", ["鍍銀連接器端子"]), ("純鎢電極棒", ["純鎢電極棒"]), ("銀合金電接點片", ["銀合金電接點片"]),
+    ("鍍銀端子", ["鍍銀連接器端子"]), ("端子", ["鍍金連接器端子", "鍍銀連接器端子"]), ("支架500", ["鐵製固定支架"])])
+def test_product_search(client, login, keyword, expected):
+    r = client.get("/api/products", params={"q": keyword}, headers=login("sales")).json()
+    assert [p["name"] for p in r] == expected
+
+
+def test_customer_mail_has_no_internal_info(client, login, monkeypatch):
+    sent = []
+    monkeypatch.setattr("app.order.notify.send_email", lambda to, subject, body: sent.append((to, subject + body)) or True)
+    sales, manager = login("sales"), login("manager")
+    customer = next(c for c in client.get("/api/customers/options", headers=sales).json() if c["email"])
+    pid = client.get("/api/products", params={"q": "支架"}, headers=sales).json()[0]["id"]
+    oid = client.post("/api/orders", json={"customer_id": customer["id"], "notify_customer": True,
+                                           "items": [{"product_id": pid, "qty": 5}]}, headers=sales).json()["id"]
+    client.post(f"/api/orders/{oid}/submit", headers=sales)
+    client.post(f"/api/orders/{oid}/approve", headers=manager)
+    r = client.patch(f"/api/orders/{oid}/status", json={"status": "生產中", "note": "內部備註"}, headers=manager)
+    assert r.status_code == 200, r.text
+    to_customer = [(to, text) for to, text in sent if customer["email"] in to]
+    assert len(to_customer) == 2 and all(to == [customer["email"]] for to, _ in to_customer)  # 核可、生產中各一封,不含同事信箱
+    assert all("內部備註" not in text and "王經理" not in text for _, text in to_customer)
+    assert any("內部備註" in text for to, text in sent if customer["email"] not in to)
+
+
+def test_approve_blocked_when_amount_changed(client, login):
+    sales, manager = login("sales"), login("manager")
+    o = new_quote(client, sales)
+    client.post(f"/api/orders/{o['id']}/submit", headers=sales)
+    seen = client.get(f"/api/orders/{o['id']}", headers=manager).json()["total_amount"]
+    now = client.patch(f"/api/orders/{o['id']}/items/{o['items'][0]['id']}", json={"unit_price": 20}, headers=sales).json()["total_amount"]
+    r = client.post(f"/api/orders/{o['id']}/approve", json={"expected_total": seen}, headers=manager)
+    assert r.status_code == 409 and "金額已被修改" in r.json()["detail"]
+    assert client.get(f"/api/orders/{o['id']}", headers=manager).json()["status"] == "待審核"
+    r = client.post(f"/api/orders/{o['id']}/approve", json={"expected_total": now}, headers=manager)
+    assert r.status_code == 200 and r.json()["status"] == "已下單"
+
+
+def test_absurdly_low_price_rejected(client, login):
+    sales = login("sales")
+    o = client.post("/api/orders", json={"customer_id": 1, "items": [{"product_id": 2, "qty": 10}]}, headers=sales).json()  # 鎢銅電極,成本約 141
+    url = f"/api/orders/{o['id']}/items/{o['items'][0]['id']}"
+    r = client.patch(url, json={"unit_price": 1}, headers=sales)
+    assert r.status_code == 409 and "過低" in r.json()["detail"]
+    assert client.patch(url, json={"unit_price": 0.001}, headers=sales).status_code == 409
+    assert client.patch(url, json={"unit_price": 100}, headers=sales).status_code == 200  # 虧本但合理範圍,仍可由經理判斷
 
 
 def test_export_nothing_visible(client, login):

@@ -28,7 +28,7 @@ from ..user.model import User
 from .export import orders_xlsx
 from .model import Order, OrderItem, OrderStatusLog
 from .notify import bg_send, manager_emails
-from .schema import EditPreviewIn, ExportIn, ItemPatch, OrderIn, PreviewIn, RejectIn, StatusIn, order_out
+from .schema import ApproveIn, EditPreviewIn, ExportIn, ItemPatch, OrderIn, PreviewIn, RejectIn, StatusIn, order_out
 from .service import build_item, edit_item, summarize
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
@@ -72,11 +72,12 @@ def add_log(db: Session, o: Order, to: str, user: User, note: str | None = None,
     return log
 
 
-def recipients(db: Session, o: Order, with_customer: bool = True) -> list[str]:
-    to = [o.sales.email, *manager_emails(db)]
-    if with_customer and o.notify_customer and o.customer.email:
-        to.append(o.customer.email)
-    return to
+def notify_status(bg: BackgroundTasks, db: Session, o: Order, subject: str, body: str, log_id: int) -> None:
+    """內部信寄業務與經理;有勾選通知客戶時另寄一封給客戶,不含操作者、備註與同事信箱。"""
+    bg.add_task(bg_send, [o.sales.email, *manager_emails(db)], subject, body, log_id)
+    if o.notify_customer and o.customer.email:
+        bg.add_task(bg_send, [o.customer.email], f"訂單 {o.order_no} 狀態更新:{o.status}",
+                    f"{o.customer.name} 您好:\n\n您的訂單 {o.order_no} 目前狀態為「{o.status}」,合計 NT${o.total_amount:,.0f}。\n如有疑問,請與您的業務 {o.sales.name} 聯絡。")
 
 
 @router.post("/preview")
@@ -198,7 +199,11 @@ def patch_item(oid: int, item_id: int, body: ItemPatch, db: Session = Depends(ge
         raise HTTPException(404, "找不到明細")
     if body.qty is None and body.unit_price is None:
         raise HTTPException(422, "請提供數量或單價")
-    for k, v in edit_item(it, body.qty, body.unit_price, get_settings(db)).items():
+    try:
+        fields = edit_item(it, body.qty, body.unit_price, get_settings(db))
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    for k, v in fields.items():
         setattr(it, k, v)
     o.total_amount = sum((i.line_total for i in o.items), D(0))
     db.commit()
@@ -214,7 +219,10 @@ def preview_edit(oid: int, body: EditPreviewIn, db: Session = Depends(get_db), u
     rows = []
     for it in o.items:
         e = edits.get(it.id)
-        r = edit_item(it, e.qty if e else None, e.unit_price if e else None, st)
+        try:
+            r = edit_item(it, e.qty if e else None, e.unit_price if e else None, st)
+        except ValueError as err:
+            raise HTTPException(409, str(err))
         rows.append({**r, "key": it.id, "product_name": it.product.name, "total_cost": it.total_cost,
                      "materials": [{"code": m["code"], "name": m["name"], "grams": m["grams"]} for m in it.price_snapshot["materials"] if "grams" in m]})  # 舊單據的快照沒有公克數,略過
     return summarize(rows, can_see_cost(user))
@@ -265,16 +273,18 @@ def delete_pending(oid: int, db: Session = Depends(get_db), user: User = Depends
 
 
 @router.post("/{oid}/approve")
-def approve(oid: int, bg: BackgroundTasks, db: Session = Depends(get_db), user: User = Depends(manager_up)):
+def approve(oid: int, bg: BackgroundTasks, body: ApproveIn | None = None, db: Session = Depends(get_db), user: User = Depends(manager_up)):
     """核可即下單:待審核 → 已下單,價格與數量鎖定。"""
     o = load_order(db, oid, user)
     if o.status != "待審核":
         raise HTTPException(409, "只有待審核的單據可核可")
+    if body and body.expected_total is not None and body.expected_total != o.total_amount:
+        raise HTTPException(409, f"金額已被修改為 NT${o.total_amount:,.0f},請重新確認後再核可")
     log = add_log(db, o, "已下單", user, "經理核可")
     o.status, o.reviewed_by, o.reviewed_at = "已下單", user.id, datetime.now(timezone.utc)
     db.commit()
-    bg.add_task(bg_send, recipients(db, o), f"[已下單] {o.order_no}",
-                f"{user.name} 已核可 {o.order_no}(客戶:{o.customer.name}),合計 NT${o.total_amount:,.0f},狀態為「已下單」。", log.id)
+    notify_status(bg, db, o, f"[已下單] {o.order_no}",
+                  f"{user.name} 已核可 {o.order_no}(客戶:{o.customer.name}),合計 NT${o.total_amount:,.0f},狀態為「已下單」。", log.id)
     db.refresh(o)
     return out(db, o, user)
 
@@ -303,7 +313,7 @@ def change_status(oid: int, body: StatusIn, bg: BackgroundTasks, db: Session = D
     log = add_log(db, o, body.status, user, body.note)
     old, o.status = o.status, body.status
     db.commit()
-    bg.add_task(bg_send, recipients(db, o), f"[訂單狀態] {o.order_no}:{body.status}",
-                f"訂單 {o.order_no}(客戶:{o.customer.name})由「{old}」切換為「{body.status}」,操作者:{user.name}。備註:{body.note or '無'}", log.id)
+    notify_status(bg, db, o, f"[訂單狀態] {o.order_no}:{body.status}",
+                  f"訂單 {o.order_no}(客戶:{o.customer.name})由「{old}」切換為「{body.status}」,操作者:{user.name}。備註:{body.note or '無'}", log.id)
     db.refresh(o)
     return out(db, o, user)

@@ -22,9 +22,12 @@ from ..customer.router import customer_out
 from ..common.deps import can_see_cost
 from ..order import router as orders
 from ..order.model import Order
-from ..order.pricing import concession_price, margin_of
+from ..order.pricing import concession_price, margin_of, q
 from ..order.schema import EditPreviewIn, EditPreviewItem, PreviewIn
-from ..order.service import edit_item
+from ..order.service import edit_item, evaluate_order
+from ..overview.router import ORDERED
+from ..common.clock import today_tw
+from ..price.service import latest_prices
 from ..setting.service import get_settings
 from ..price.router import today as prices_today
 from ..product.router import search_products as product_search
@@ -150,6 +153,7 @@ def _card(o: dict) -> dict:
     slim["items"] = []
     for i in o["items"]:
         item = {k: i[k] for k in ("id", "product_name", "qty", "volume_discount", "final_unit_price", "line_total")}
+        item["normal_unit_price"] = i["system_unit_price"]  # 正常售價:沒給的話模型會自己編
         if "total_cost" in i:  # 只有經理、主管的資料有成本(由 order_out 依角色決定),業務沒有這些欄位
             item["unit_cost"] = i["total_cost"]
             item["margin_pct"] = _pct(i["final_margin"])
@@ -169,7 +173,7 @@ def _card(o: dict) -> dict:
 
 def _pct(x) -> str:
     """0.179974 → "18.0%"(四捨五入到小數一位),讓模型直接引用,不必自己換算。"""
-    return f"{(Decimal(str(x)) * 100).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}%"
+    return f"{(Decimal(str(x)) * 100).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP) + 0}%"
 
 
 ROLE_NAMES = {"admin": "主管", "manager": "經理", "sales": "業務"}
@@ -261,7 +265,9 @@ def search_orders(tool_context: ToolContext, keyword: str | None = None, status:
 def order_stats(tool_context: ToolContext, group_by: str = "customer", status: str | None = None,
                 date_from: str | None = None, date_to: str | None = None) -> dict:
     """統計單據數量與金額。group_by 為 customer(依客戶)或 status(依狀態);可用 status、日期區間(YYYY-MM-DD)篩選。
-    依客戶分組時另附各狀態張數。金額已由系統加總,直接引用,不要自己計算。業務只會統計到自己的單。"""
+    依客戶分組時另附各狀態張數。金額已由系統加總,直接引用,不要自己計算。業務只會統計到自己的單。
+    ordered_count / ordered_amount 只算已成立的訂單(已下單、生產中、已完成),與總覽頁一致,問「訂單金額」「業績」「成交」用這個;
+    order_count / all_amount 是所有單據,含還在報價、待審核、已拒絕、已取消的單。"""
     def fn(db, user):
         if group_by not in ("customer", "status"):
             return {"error": "group_by 只能是 customer 或 status"}
@@ -269,35 +275,40 @@ def order_stats(tool_context: ToolContext, group_by: str = "customer", status: s
         key = "customer_name" if group_by == "customer" else "status"
         groups: dict[str, dict] = {}
         for r in rows:
-            g = groups.setdefault(r[key], {"name": r[key], "count": 0, "total": Decimal(0), "by_status": {}})
+            g = groups.setdefault(r[key], {"name": r[key], "count": 0, "ordered_count": 0, "ordered": Decimal(0), "total": Decimal(0), "by_status": {}})
             g["count"] += 1
             g["total"] += Decimal(str(r["total_amount"]))
+            if r["status"] in ORDERED:
+                g["ordered_count"] += 1
+                g["ordered"] += Decimal(str(r["total_amount"]))
             g["by_status"][r["status"]] = g["by_status"].get(r["status"], 0) + 1
         result = sorted(groups.values(), key=lambda g: -g["count"])
+        ordered_amount, all_amount = (float(sum((g[k] for g in result), Decimal(0))) for k in ("ordered", "total"))
+        ordered_count = sum(g["ordered_count"] for g in result)
         for g in result:
-            g["total_amount"] = float(g.pop("total"))
+            ordered, g["all_amount"] = float(g.pop("ordered")), float(g.pop("total"))
             if group_by == "status":
-                g.pop("by_status")
-        return {"group_by": group_by, "order_count": len(rows),
-                "total_amount": float(sum((Decimal(str(r["total_amount"])) for r in rows), Decimal(0))), "groups": result}
+                g.pop("by_status"), g.pop("ordered_count")
+            else:
+                g["ordered_amount"] = ordered
+        return {"group_by": group_by, "ordered_count": ordered_count, "ordered_amount": ordered_amount,
+                "order_count": len(rows), "all_amount": all_amount, "groups": result}
     return _run("order_stats", tool_context, {"group_by": group_by, "status": status, "date_from": date_from, "date_to": date_to}, fn)
 
 
-CLOSED = ("已取消", "已拒絕")  # 沒成交的單,成本彙總預設不算
-
-
 def order_cost_summary(tool_context: ToolContext, status: str | None = None, date_from: str | None = None,
-                       date_to: str | None = None, include_closed: bool = False) -> dict:
+                       date_to: str | None = None, include_pending: bool = False) -> dict:
     """成本彙總(只有經理、主管可用):符合條件的單據合計金額、總成本、整體毛利率,
     依商品分組的數量/金額/成本/毛利率,以及原物料用量(各金屬公克數 = 每件用量 × 數量)。
-    日期格式 YYYY-MM-DD(以建立日期計);預設不含已取消、已拒絕,include_closed=true 才納入。
+    日期格式 YYYY-MM-DD(以建立日期計);預設只算已成立的訂單(已下單、生產中、已完成),與總覽頁一致;
+    使用者明確要求連還沒成交的一起算時 include_pending=true(加入待報價、待審核);指定 status 時只算該狀態。
     「多張單的總成本、總毛利率、各商品成本、共用多少原物料」都用這個工具,所有數字已算好,直接引用。"""
     def fn(db, user):
         if not can_see_cost(user):
             return {"error": "業務無權查看成本、毛利與原物料用量"}
         rows = _all_orders(db, user, None, status, date_from, date_to)
-        skipped = [r for r in rows if r["status"] in CLOSED and not include_closed]
-        ids = [r["id"] for r in rows if r not in skipped]
+        counted = (status,) if status else (*ORDERED, *orders.EDITABLE) if include_pending else ORDERED
+        ids = [r["id"] for r in rows if r["status"] in counted]
         amount = cost = Decimal(0)
         products: dict[str, dict] = {}
         materials: dict[str, dict] = {}
@@ -315,7 +326,8 @@ def order_cost_summary(tool_context: ToolContext, status: str | None = None, dat
                     u["grams"] += Decimal(m["grams"]) * it.qty
         return {
             "order_count": len(ids),
-            "excluded_closed": len(skipped),
+            "counted_statuses": list(counted),
+            "excluded_count": len(rows) - len(ids),
             "total_amount": float(amount),
             "total_cost": float(cost.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
             "margin_pct": _pct(margin_of(amount, cost)) if amount else "-",
@@ -327,7 +339,7 @@ def order_cost_summary(tool_context: ToolContext, status: str | None = None, dat
                           for u in materials.values()],
         }
     return _run("order_cost_summary", tool_context, {"status": status, "date_from": date_from, "date_to": date_to,
-                                                     "include_closed": include_closed}, fn)
+                                                     "include_pending": include_pending}, fn)
 
 
 def get_order(order_id: int, tool_context: ToolContext) -> dict:
@@ -335,6 +347,38 @@ def get_order(order_id: int, tool_context: ToolContext) -> dict:
     經理、主管的結果另含 total_cost、margin_pct 與每項的 unit_cost、margin_pct;業務沒有這些欄位。"""
     return _run("get_order", tool_context, {"order_id": order_id}, lambda db, user: _card(orders.get_order(order_id, db, user)))
 
+
+
+def evaluate_price(order_id: int, tool_context: ToolContext) -> dict:
+    """評估一張單的價格合不合理(只有經理、主管可用)。問「價格合不合理」「比正常價便宜多少」「毛利比標準低多少」
+    「用今天的金屬價成本變多少」時使用。order_id 是單據 ID(不是單號)。
+    每項有:unit_price 目前單價、normal_unit_price 正常售價、diff_from_normal(_pct) 與正常售價的差(負數=較便宜)、
+    margin_pct 毛利率、standard_margin_pct 標準毛利率(已扣量大折扣)、margin_gap_points 差幾個百分點、
+    locked_unit_cost 建單時成本、today_unit_cost 用最新金屬價重算的成本、today_margin_pct 重算後毛利率、verdict 系統判斷。
+    所有差距都已算好,直接引用;值為 null 代表無法計算。"""
+    def fn(db, user):
+        if not can_see_cost(user):
+            return {"error": "業務無權查看成本與毛利,無法評估價格;可以查看單價與正常售價,或請經理評估。"}
+        o = orders.load_order(db, order_id, user)
+        lst = cards.get()
+        if lst is not None:
+            lst.append(orders.out(db, o, user))
+        r = evaluate_order(o, latest_prices(db, today_tw()))
+        num = lambda x: None if x is None else float(x)  # noqa: E731
+        pct = lambda x: None if x is None else _pct(x)  # noqa: E731
+        items = [{"product_name": i["product_name"], "qty": i["qty"], "unit_price": num(i["unit_price"]),
+                  "normal_unit_price": num(i["normal_unit_price"]), "diff_from_normal": num(i["diff_from_normal"]),
+                  "diff_from_normal_pct": pct(i["diff_from_normal_rate"]), "margin_pct": pct(i["margin"]),
+                  "standard_margin_pct": pct(i["standard_margin"]), "margin_gap_points": _pct(i["margin_gap"]).rstrip("%"),
+                  "locked_unit_cost": num(i["locked_unit_cost"]), "today_unit_cost": num(i["today_unit_cost"]),
+                  "today_margin_pct": pct(i["today_margin"]), "verdict": i["verdict"]} for i in r["items"]]
+        return {"order_no": o.order_no, "status": o.status, "customer_name": o.customer.name, "items": items,
+                "total_amount": num(r["total_amount"]), "normal_total_amount": num(r["normal_total_amount"]), "diff_total": num(r["diff_total"]),
+                "locked_total_cost": num(r["locked_total_cost"]), "today_total_cost": num(r["today_total_cost"]),
+                "today_total_margin_pct": pct(r["today_margin"]), "order_price_date": o.price_date.isoformat(),
+                "metal_price_date": r["metal_price_date"].isoformat() if r["metal_price_date"] else None,
+                "metal_price_stale": r["metal_price_stale"]}
+    return _run("evaluate_price", tool_context, {"order_id": order_id}, fn)
 
 
 def preview_quote(customer_id: int, items: list[OrderLine], tool_context: ToolContext) -> dict:
@@ -370,19 +414,21 @@ def preview_quote(customer_id: int, items: list[OrderLine], tool_context: ToolCo
 
 def preview_item_change(order_id: int, item_id: int, tool_context: ToolContext, qty: int | None = None,
                         unit_price: float | None = None, discount_pct: float | None = None,
-                        target_margin_pct: float | None = None) -> dict:
+                        target_margin_pct: float | None = None, extra_discount_pct: float | None = None) -> dict:
     """試算修改單據明細的數量、單價或讓利(只限待報價、待審核,不寫入),並顯示「確認修改」卡片,由使用者按按鈕才會修改。
     item_id 取自 get_order 的 items。改數量時系統會依新數量重算建議單價。
-    讓利:discount_pct = 正常售價再讓幾 %(「再讓 5%」「打 95 折」都填 5);target_margin_pct = 毛利率降到幾 %(限經理、主管)。
+    讓利三選一:extra_discount_pct = 從這張單「目前單價」再讓幾 %(「再讓 3%」「再便宜 3%」填 3);
+    discount_pct = 以「正常售價」打折(「打 95 折」填 5);target_margin_pct = 毛利率降到幾 %(限經理、主管)。
     讓利價格由系統計算,你不要自己算單價;數字必須是使用者說的。"""
     def fn(db, user):
-        if qty is None and unit_price is None and discount_pct is None and target_margin_pct is None:
+        if all(v is None for v in (qty, unit_price, discount_pct, target_margin_pct, extra_discount_pct)):
             return {"error": "請提供要改的數量、單價或讓利幅度"}
         if qty is not None and (err := _unconfirmed_qty(tool_context, [qty])):
             return err
         if target_margin_pct is not None and not can_see_cost(user):
             return {"error": "業務看不到成本,不能用毛利率讓利;可以改用折扣 %(例如再讓 5%),或請經理試算。"}
-        if err := _unconfirmed_concession(tool_context, discount_pct, target_margin_pct):
+        if err := (_unconfirmed_concession(tool_context, discount_pct, target_margin_pct)
+                   or _unconfirmed_concession(tool_context, extra_discount_pct, None)):
             return err
         o = orders.load_order(db, order_id, user)
         if o.status not in orders.EDITABLE:
@@ -391,11 +437,16 @@ def preview_item_change(order_id: int, item_id: int, tool_context: ToolContext, 
         if not it:
             return {"error": "找不到明細"}
         price = Decimal(str(unit_price)) if unit_price else None
-        if discount_pct is not None or target_margin_pct is not None:
+        if any(v is not None for v in (discount_pct, target_margin_pct, extra_discount_pct)):
             # 以(新數量的)正常售價為基準算讓利價,成本沿用單據鎖定的成本
             normal = edit_item(it, qty, None, get_settings(db))["system_unit_price"]
             try:
-                price = concession_price(normal, it.total_cost, discount_pct, target_margin_pct)
+                if extra_discount_pct is not None:
+                    # 從目前單價再讓;同時改數量時,先把既有的讓利比例套到新數量的正常價
+                    current = it.final_unit_price if normal == it.system_unit_price else q(normal * it.final_unit_price / it.system_unit_price, "0.01")
+                    price = concession_price(current, it.total_cost, extra_discount_pct)
+                else:
+                    price = concession_price(normal, it.total_cost, discount_pct, target_margin_pct)
             except ValueError as e:
                 return {"error": str(e)}
         change = EditPreviewItem(item_id=item_id, qty=qty, unit_price=price)
@@ -410,9 +461,13 @@ def preview_item_change(order_id: int, item_id: int, tool_context: ToolContext, 
         if "final_margin" in new:  # 經理、主管才有
             detail["new_margin_pct"] = _pct(new["final_margin"])
         _propose({"kind": "update", **detail})
-        return {**{k: v for k, v in detail.items() if k != "patch"}, "status": "待確認", "note": PENDING_NOTE}
+        note = PENDING_NOTE
+        if new["final_unit_price"] > float(it.final_unit_price):
+            note += "注意:新單價比目前單價高,請明確提醒使用者。"
+        return {**{k: v for k, v in detail.items() if k != "patch"}, "status": "待確認", "note": note}
     return _run("preview_item_change", tool_context, {"order_id": order_id, "item_id": item_id, "qty": qty, "unit_price": unit_price,
-                                                       "discount_pct": discount_pct, "target_margin_pct": target_margin_pct}, fn)
+                                                       "discount_pct": discount_pct, "target_margin_pct": target_margin_pct,
+                                                       "extra_discount_pct": extra_discount_pct}, fn)
 
 
 def request_submit(order_id: int, tool_context: ToolContext) -> dict:
@@ -429,4 +484,4 @@ def request_submit(order_id: int, tool_context: ToolContext) -> dict:
 
 # AI 只有讀取與「產生待確認卡片」的工具,沒有任何會直接寫入資料庫的工具
 TOOLS = [get_current_user, search_products, search_customers, get_today_prices, get_order, search_orders, order_stats,
-         order_cost_summary, preview_quote, preview_item_change, request_submit]
+         order_cost_summary, evaluate_price, preview_quote, preview_item_change, request_submit]

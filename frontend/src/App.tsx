@@ -14,6 +14,11 @@ import Overview from './pages/Overview'
 import Orders from './pages/Orders'
 import Prices from './pages/Prices'
 
+function recentMessages(all: ChatMsg[]) {
+  const recent = all.filter(m => !m.error).slice(-40)
+  return recent.slice(recent.findIndex(m => m.role === 'user')).map(m => ({ role: m.role, text: m.text.slice(0, 2000) }))
+}
+
 function Shell() {
   const { user, loading, logout } = useAuth()
   const [open, setOpen] = useState(false)
@@ -23,14 +28,14 @@ function Shell() {
   const toggleChat = (v: boolean) => { setChatOpen(v); localStorage.setItem('mqa_chat_open', v ? '1' : '0') }
   const [chatBusy, setChatBusy] = useState(false)
   const [chatRemaining, setChatRemaining] = useState<number | null>(null) // 今日剩餘次數(後端回傳;null = 不限或還不知道)
-  // 後端無狀態:每次帶整段對話(只送文字,錯誤訊息不算)
+  // 後端無狀態:每次帶對話(只送文字,錯誤訊息不算)。後端上限 40 則、每則 2000 字,太長時只帶最近的,並從使用者的話開始
   const sendChat = async (text: string) => {
     const next: ChatMsg[] = [...chat, { role: 'user', text }]
     setChat(next)
     setChatBusy(true)
     try {
       const r = await api<{ reply: string; cards: ChatMsg['cards']; choices: ChatMsg['choices']; actions: ChatMsg['actions']; remaining: number | null }>('/api/chat', 'POST',
-        { messages: next.filter(m => !m.error).map(m => ({ role: m.role, text: m.text })) })
+        { messages: recentMessages(next) })
       setChat(c => [...c, { role: 'assistant', text: r.reply, cards: r.cards, choices: r.choices, actions: r.actions }])
       setChatRemaining(r.remaining)
     } catch (e) {
@@ -79,7 +84,8 @@ function Shell() {
           <Route path="*" element={<Navigate to="/overview" />} />
         </Routes>
       </div></main>
-      {chatOpen && <ChatPanel messages={chat} busy={chatBusy} remaining={chatRemaining} onSend={sendChat} onAction={(text, card) => setChat(c => [...c, { role: 'assistant', text, cards: [card] }])} onClose={() => toggleChat(false)} />}
+      {/* 關閉時只隱藏、不卸載:卸載會讓確認卡片忘記已按過,重開後能重複建單 */}
+      <ChatPanel open={chatOpen} messages={chat} busy={chatBusy} remaining={chatRemaining} onSend={sendChat} onAction={(text, card) => setChat(c => [...c, { role: 'assistant', text, cards: [card] }])} onClose={() => toggleChat(false)} />
       </div>
     </div>
   )
