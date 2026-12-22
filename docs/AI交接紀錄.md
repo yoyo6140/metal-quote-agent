@@ -2,14 +2,14 @@
 
 給接手的 AI 看的簡短狀態說明。**開始工作前先讀這份;完成一段工作後更新它。** 規格以 `AI agent 報價系統設計文件.md` 為準,這份只記「現況、決策、陷阱」。
 
-最後更新:2026-12-21(待審核單可刪除;修正自動部署並排除 VPS 假成功;分支改為單一工作分支)
+最後更新:2026-12-22(邏輯檢查後修正 6 項漏洞)
 
 ## 現況
 - **第一階段(手動流程)已完成**:登入與三種角色、商品與客戶、每日抓價、新增報價單、審核、狀態切換、Email 通知、系統管理。
 - **第二階段(AI 聊天自動報價)已完成並在 `adk web` 實測**:用 Google ADK + Gemini,見下方「AI 聊天(ADK)」。前端聊天視窗也已實測:報價卡、候選按鈕、今日剩餘次數都正常。
 - GitHub:`yoyo6140/metal-quote-agent`,`main` 已推送(2026-12-17 已改寫歷史移除舊 commit 的 Claude 共同作者並強制推送,commit 編號因此改變;本機備份分支 `backup-before-rewrite` 可刪);CI 分成 `.github/workflows/ci-backend.yml` 與 `ci-frontend.yml`(用 paths 篩選,只改一邊不會跑另一邊),後端 CI 改用 Python 3.12,驗證 README 寫的最低版本(使用者本機是 3.14)。
 - 未 commit 的改動以 `git status` 為準。
-- **分支規則改為「一支工作分支累積所有改動,使用者說 push 才推」**(2026-12-21 使用者拍板,詳見 CLAUDE.md)。目前的工作分支是 `fix/deploy-fail-on-error`(set -e 那次已推過並合併;之後的 commit 都先留在本機)。
+- **分支規則改為「一支工作分支累積所有改動,使用者說 push 才推」**(2026-12-21 使用者拍板,詳見 CLAUDE.md)。目前的工作分支是 `feature/chat-thinking-animation`(12-21 的動畫已推、尚未合併進 `dev`;12-22 的修正只在本機 commit)。
 
 ## 技術與啟動
 - 後端 FastAPI + SQLAlchemy 2 + PostgreSQL;前端 React + Vite + TypeScript + Tailwind v4 + shadcn/ui(base-ui 版,不是 Radix)。
@@ -93,6 +93,20 @@
 - **order_cost_summary**(限經理、主管):多張單的合計金額、總成本、整體毛利率、依商品分組、原物料用量(price_snapshot 每件公克 × 數量),預設排除已取消/已拒絕。原因:AI 曾逐張 get_order 再自己加總成本與毛利率(違反「不自己算」),問原物料用量則查不到。提示要求加總一律用 order_stats / order_cost_summary。
 - **評估集(黃金試題)**:`adk_agents/quote_agent_sales/basic.evalset.json`(9 題)、`quote_agent_manager/basic.evalset.json`(3 題),只比對工具軌跡(EXACT,含參數),`test_config.json` 門檻 1.0;全部不寫入資料庫。需要 `pip install -r requirements-eval.txt`(`google-adk[eval]`,CI 不裝)。2026-12-18 跑過:sales 9/9、manager 3/3 通過(全部約 2 分鐘、30 多次模型呼叫)。題目只放「模型一定會這樣做」的軌跡:原本「我是經理,查 ID 2」預期先呼叫 get_current_user,但模型有時直接 get_order,權限一樣被後端擋下,屬於題目太嚴而非 bug,已改成「查 ID 2」只預期 get_order。
 - 小問題:模型偶爾把自己講成使用者(「我是林業務…」),可在系統提示要求稱呼使用者為「您」。
+
+## 2026-12-22 邏輯檢查與修正
+- 已修 6 項(使用者同意):
+  - `ChatPanel` 關閉時只隱藏、**不要改回條件式渲染**(卸載會讓確認卡片忘記已按過,重開能重複建單)。
+  - 單據頁有未儲存的修改時,送審與核可鈕停用並提示;沒有未儲存修改時合計一律用單據實際值。
+  - 聊天只帶最近 40 則、每則 2000 字(對齊後端上限)。
+  - 商品搜尋先找「名稱/別名包含關鍵字」,沒有才反過來找「關鍵字包含別名」。
+  - AI `preview_item_change` 新增 `extra_discount_pct`:「再讓 3%」從目前單價算;`discount_pct`(打 95 折)仍以正常價算。
+  - 客戶通知信與內部信分開寄,客戶信不含操作者、備註、同事信箱(`order/router.py` 的 `notify_status`)。
+- 待使用者決定(都還沒改):
+  - 審核中業務改價沒有紀錄也不通知經理。選項:留紀錄並通知經理(建議),或送審後不能改價。使用者說稍後討論。
+  - 手動價格隔天抓價失敗被沿用時,來源仍標「手動」,當天之後的抓價都會略過。
+  - 本月金額不一致:總覽只算已下單以後,AI `order_stats` 含待報價、已取消、已拒絕。
+  - 單價遠低於成本(約 1/100 以下)時,毛利率超出 `Numeric(8,6)`,PostgreSQL 會存檔失敗(由欄位推斷,未實測)。
 
 ## 待決與未做
 - 鐵、鎢模擬價:規格是「基準價 × (1 ± 1.5%)」,程式目前是從前一天價格隨機漫步,**兩者不一致,等使用者決定**。

@@ -180,6 +180,21 @@ def test_preview_quote_concession():
         tools.actions.reset(token)
 
 
+def test_extra_discount_starts_from_current_price(client, login):
+    """已打 95 折的單「再讓 3%」要從目前單價往下降,不可比原本高;「打 97 折」則是以正常價計。"""
+    sales = login("sales")
+    o = client.post("/api/orders", json={"customer_id": 1, "items": [{"product_id": 4, "qty": 500, "discount_pct": 5}]}, headers=sales).json()
+    item = o["items"][0]
+    now, normal = item["final_unit_price"], item["system_unit_price"]
+    r = tools.preview_item_change(o["id"], item["id"], ctx("sales", "再讓 3%"), extra_discount_pct=3)
+    assert abs(r["new_unit_price"] - now * 0.97) < 0.006
+    r = tools.preview_item_change(o["id"], item["id"], ctx("sales", "改成 1000 件,再讓 3%"), qty=1000, extra_discount_pct=3)
+    assert abs(r["new_unit_price"] - r["normal_unit_price"] * 0.95 * 0.97) < 0.02
+    r = tools.preview_item_change(o["id"], item["id"], ctx("sales", "改打 97 折"), discount_pct=3)
+    assert abs(r["new_unit_price"] - normal * 0.97) < 0.006 and "比目前單價高" in r["note"]
+    assert "error" in tools.preview_item_change(o["id"], item["id"], ctx("sales", "便宜一點"), extra_discount_pct=3)
+
+
 def test_preview_item_change_and_submit_follow_permission(client, login):
     other = next(o for o in listed(client, login("manager")) if o["sales_name"] != "林業務" and o["status"] == "待報價")
     assert tools.preview_item_change(other["id"], 1, ctx("sales", "改成 10 件"), qty=10) == {"error": "找不到單據"}

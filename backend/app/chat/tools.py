@@ -22,7 +22,7 @@ from ..customer.router import customer_out
 from ..common.deps import can_see_cost
 from ..order import router as orders
 from ..order.model import Order
-from ..order.pricing import concession_price, margin_of
+from ..order.pricing import concession_price, margin_of, q
 from ..order.schema import EditPreviewIn, EditPreviewItem, PreviewIn
 from ..order.service import edit_item
 from ..setting.service import get_settings
@@ -370,19 +370,21 @@ def preview_quote(customer_id: int, items: list[OrderLine], tool_context: ToolCo
 
 def preview_item_change(order_id: int, item_id: int, tool_context: ToolContext, qty: int | None = None,
                         unit_price: float | None = None, discount_pct: float | None = None,
-                        target_margin_pct: float | None = None) -> dict:
+                        target_margin_pct: float | None = None, extra_discount_pct: float | None = None) -> dict:
     """試算修改單據明細的數量、單價或讓利(只限待報價、待審核,不寫入),並顯示「確認修改」卡片,由使用者按按鈕才會修改。
     item_id 取自 get_order 的 items。改數量時系統會依新數量重算建議單價。
-    讓利:discount_pct = 正常售價再讓幾 %(「再讓 5%」「打 95 折」都填 5);target_margin_pct = 毛利率降到幾 %(限經理、主管)。
+    讓利三選一:extra_discount_pct = 從這張單「目前單價」再讓幾 %(「再讓 3%」「再便宜 3%」填 3);
+    discount_pct = 以「正常售價」打折(「打 95 折」填 5);target_margin_pct = 毛利率降到幾 %(限經理、主管)。
     讓利價格由系統計算,你不要自己算單價;數字必須是使用者說的。"""
     def fn(db, user):
-        if qty is None and unit_price is None and discount_pct is None and target_margin_pct is None:
+        if all(v is None for v in (qty, unit_price, discount_pct, target_margin_pct, extra_discount_pct)):
             return {"error": "請提供要改的數量、單價或讓利幅度"}
         if qty is not None and (err := _unconfirmed_qty(tool_context, [qty])):
             return err
         if target_margin_pct is not None and not can_see_cost(user):
             return {"error": "業務看不到成本,不能用毛利率讓利;可以改用折扣 %(例如再讓 5%),或請經理試算。"}
-        if err := _unconfirmed_concession(tool_context, discount_pct, target_margin_pct):
+        if err := (_unconfirmed_concession(tool_context, discount_pct, target_margin_pct)
+                   or _unconfirmed_concession(tool_context, extra_discount_pct, None)):
             return err
         o = orders.load_order(db, order_id, user)
         if o.status not in orders.EDITABLE:
@@ -391,11 +393,16 @@ def preview_item_change(order_id: int, item_id: int, tool_context: ToolContext, 
         if not it:
             return {"error": "找不到明細"}
         price = Decimal(str(unit_price)) if unit_price else None
-        if discount_pct is not None or target_margin_pct is not None:
+        if any(v is not None for v in (discount_pct, target_margin_pct, extra_discount_pct)):
             # 以(新數量的)正常售價為基準算讓利價,成本沿用單據鎖定的成本
             normal = edit_item(it, qty, None, get_settings(db))["system_unit_price"]
             try:
-                price = concession_price(normal, it.total_cost, discount_pct, target_margin_pct)
+                if extra_discount_pct is not None:
+                    # 從目前單價再讓;同時改數量時,先把既有的讓利比例套到新數量的正常價
+                    current = it.final_unit_price if normal == it.system_unit_price else q(normal * it.final_unit_price / it.system_unit_price, "0.01")
+                    price = concession_price(current, it.total_cost, extra_discount_pct)
+                else:
+                    price = concession_price(normal, it.total_cost, discount_pct, target_margin_pct)
             except ValueError as e:
                 return {"error": str(e)}
         change = EditPreviewItem(item_id=item_id, qty=qty, unit_price=price)
@@ -410,9 +417,13 @@ def preview_item_change(order_id: int, item_id: int, tool_context: ToolContext, 
         if "final_margin" in new:  # 經理、主管才有
             detail["new_margin_pct"] = _pct(new["final_margin"])
         _propose({"kind": "update", **detail})
-        return {**{k: v for k, v in detail.items() if k != "patch"}, "status": "待確認", "note": PENDING_NOTE}
+        note = PENDING_NOTE
+        if new["final_unit_price"] > float(it.final_unit_price):
+            note += "注意:新單價比目前單價高,請明確提醒使用者。"
+        return {**{k: v for k, v in detail.items() if k != "patch"}, "status": "待確認", "note": note}
     return _run("preview_item_change", tool_context, {"order_id": order_id, "item_id": item_id, "qty": qty, "unit_price": unit_price,
-                                                       "discount_pct": discount_pct, "target_margin_pct": target_margin_pct}, fn)
+                                                       "discount_pct": discount_pct, "target_margin_pct": target_margin_pct,
+                                                       "extra_discount_pct": extra_discount_pct}, fn)
 
 
 def request_submit(order_id: int, tool_context: ToolContext) -> dict:

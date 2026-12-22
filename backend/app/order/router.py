@@ -72,11 +72,12 @@ def add_log(db: Session, o: Order, to: str, user: User, note: str | None = None,
     return log
 
 
-def recipients(db: Session, o: Order, with_customer: bool = True) -> list[str]:
-    to = [o.sales.email, *manager_emails(db)]
-    if with_customer and o.notify_customer and o.customer.email:
-        to.append(o.customer.email)
-    return to
+def notify_status(bg: BackgroundTasks, db: Session, o: Order, subject: str, body: str, log_id: int) -> None:
+    """內部信寄業務與經理;有勾選通知客戶時另寄一封給客戶,不含操作者、備註與同事信箱。"""
+    bg.add_task(bg_send, [o.sales.email, *manager_emails(db)], subject, body, log_id)
+    if o.notify_customer and o.customer.email:
+        bg.add_task(bg_send, [o.customer.email], f"訂單 {o.order_no} 狀態更新:{o.status}",
+                    f"{o.customer.name} 您好:\n\n您的訂單 {o.order_no} 目前狀態為「{o.status}」,合計 NT${o.total_amount:,.0f}。\n如有疑問,請與您的業務 {o.sales.name} 聯絡。")
 
 
 @router.post("/preview")
@@ -273,8 +274,8 @@ def approve(oid: int, bg: BackgroundTasks, db: Session = Depends(get_db), user: 
     log = add_log(db, o, "已下單", user, "經理核可")
     o.status, o.reviewed_by, o.reviewed_at = "已下單", user.id, datetime.now(timezone.utc)
     db.commit()
-    bg.add_task(bg_send, recipients(db, o), f"[已下單] {o.order_no}",
-                f"{user.name} 已核可 {o.order_no}(客戶:{o.customer.name}),合計 NT${o.total_amount:,.0f},狀態為「已下單」。", log.id)
+    notify_status(bg, db, o, f"[已下單] {o.order_no}",
+                  f"{user.name} 已核可 {o.order_no}(客戶:{o.customer.name}),合計 NT${o.total_amount:,.0f},狀態為「已下單」。", log.id)
     db.refresh(o)
     return out(db, o, user)
 
@@ -303,7 +304,7 @@ def change_status(oid: int, body: StatusIn, bg: BackgroundTasks, db: Session = D
     log = add_log(db, o, body.status, user, body.note)
     old, o.status = o.status, body.status
     db.commit()
-    bg.add_task(bg_send, recipients(db, o), f"[訂單狀態] {o.order_no}:{body.status}",
-                f"訂單 {o.order_no}(客戶:{o.customer.name})由「{old}」切換為「{body.status}」,操作者:{user.name}。備註:{body.note or '無'}", log.id)
+    notify_status(bg, db, o, f"[訂單狀態] {o.order_no}:{body.status}",
+                  f"訂單 {o.order_no}(客戶:{o.customer.name})由「{old}」切換為「{body.status}」,操作者:{user.name}。備註:{body.note or '無'}", log.id)
     db.refresh(o)
     return out(db, o, user)
