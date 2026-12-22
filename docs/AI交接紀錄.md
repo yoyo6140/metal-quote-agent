@@ -2,14 +2,15 @@
 
 給接手的 AI 看的簡短狀態說明。**開始工作前先讀這份;完成一段工作後更新它。** 規格以 `AI agent 報價系統設計文件.md` 為準,這份只記「現況、決策、陷阱」。
 
-最後更新:2026-12-22(邏輯檢查的 10 項漏洞全部修正,新增 AI 價格評估)
+最後更新:2026-12-23(瀏覽器分頁名稱與 icon)
 
 ## 現況
 - **第一階段(手動流程)已完成**:登入與三種角色、商品與客戶、每日抓價、新增報價單、審核、狀態切換、Email 通知、系統管理。
 - **第二階段(AI 聊天自動報價)已完成並在 `adk web` 實測**:用 Google ADK + Gemini,見下方「AI 聊天(ADK)」。前端聊天視窗也已實測:報價卡、候選按鈕、今日剩餘次數都正常。
 - GitHub:`yoyo6140/metal-quote-agent`,`main` 已推送(2026-12-17 已改寫歷史移除舊 commit 的 Claude 共同作者並強制推送,commit 編號因此改變;本機備份分支 `backup-before-rewrite` 可刪);CI 分成 `.github/workflows/ci-backend.yml` 與 `ci-frontend.yml`(用 paths 篩選,只改一邊不會跑另一邊),後端 CI 改用 Python 3.12,驗證 README 寫的最低版本(使用者本機是 3.14)。
 - 未 commit 的改動以 `git status` 為準。
-- **分支規則改為「一支工作分支累積所有改動,使用者說 push 才推」**(2026-12-21 使用者拍板,詳見 CLAUDE.md)。目前的工作分支是 `feature/chat-thinking-animation`(12-21 的動畫已推、尚未合併進 `dev`;12-22 的修正只在本機 commit)。
+- **分支規則改為「一支工作分支累積所有改動,使用者說 push 才推」**(2026-12-21 使用者拍板,詳見 CLAUDE.md)。`feature/chat-thinking-animation` 已合併進 `dev`(PR #24);目前的工作分支是 `feature/browser-tab-title-icon`(從最新 `dev` 開,只在本機 commit,尚未 push)。
+- **瀏覽器分頁**:名稱「AI 金屬報價系統」(`frontend/index.html`),icon 為報價單加金屬錠(`frontend/public/favicon.svg`);換 icon 時把 `index.html` 的 `?v=` 加 1,避免瀏覽器沿用快取。
 
 ## 技術與啟動
 - 後端 FastAPI + SQLAlchemy 2 + PostgreSQL;前端 React + Vite + TypeScript + Tailwind v4 + shadcn/ui(base-ui 版,不是 Radix)。
